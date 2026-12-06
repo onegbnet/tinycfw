@@ -10,7 +10,7 @@ On Cloudflare the built-in CA is **ZeroSSL**: Let's Encrypt can't be used there 
 - **Multi-CA, chosen per config** — ZeroSSL (auto-bootstrapped built-in CA via EAB), Google Trust Services (GCP Service Account auto-mints EAB), and **Let's Encrypt** (zero-config, no EAB — the built-in CA when self-hosting). Each cert-config picks its primary CA and optional fallback chain. Let's Encrypt is **available only when self-hosting** — Cloudflare Workers can't reach it (the CF ↔ LE HTTP 525 issue), so on Cloudflare the built-in CA is ZeroSSL.
 - **20 languages, dark / light mode** — auto-detected from browser, with full RTL support; theme + language preferences persisted via cookie (works in 100% of browsers including Strict Tracking Prevention modes)
 - **Auto-renewal** — per-config policies: `days:N` before expiry, first-of-month, day-of-week, last-of-prev-month, or manual
-- **Five key types** — EC P-256, EC P-384, RSA 2048, RSA 3072, RSA 4096
+- **Four key types** — EC P-384, RSA 2048, RSA 3072, RSA 4096. ECDSA P-256 is no longer offered; on upgrade, existing P-256 configs switch to P-384, their certificates are reissued automatically, and CA accounts registered with a P-256 key are moved to P-384
 - **Encryption at rest** — account JWKs and DNS registrar credentials AES-GCM-256 encrypted with your `MASTER` secret
 - **Robust revocation** — cert-key signing per RFC 8555 §7.6; works even after account rotation
 - **Job state machine** — 1-minute cron ticks, idempotent steps, automatic fallback to the built-in CA on upstream failure
@@ -71,7 +71,7 @@ Everything else — mixing DNS accounts/registrars and CAs in one certificate, a
 - **多 CA，按配置选择** — ZeroSSL（通过 EAB 自动引导的内置 CA）、Google Trust Services（GCP Service Account 自动铸造 EAB）、以及 **Let's Encrypt**（零配置、无需 EAB —— 自托管时的内置 CA）。每个证书配置单独选定主 CA 与可选的回退链。Let's Encrypt **仅在自托管时可用** —— Cloudflare Workers 连不到它（CF ↔ LE 的 HTTP 525 问题），所以在 Cloudflare 上内置 CA是 ZeroSSL。
 - **20 种语言 + 亮色/暗色模式** — 根据浏览器自动匹配语言，完整 RTL 支持；主题与语言偏好通过 cookie 持久化（在严格跟踪防护模式的浏览器下也工作）
 - **自动续签** — 每个配置可独立策略：到期前 N 天、每月 1 日、到期周的指定星期、到期前一月末日，或手动
-- **五种密钥类型** — EC P-256、EC P-384、RSA 2048、RSA 3072、RSA 4096
+- **四种密钥类型** — EC P-384、RSA 2048、RSA 3072、RSA 4096。不再提供 ECDSA P-256；升级后，原为 P-256 的配置会切换为 P-384，其证书自动重签，以 P-256 密钥注册的 CA 账号也会换成 P-384
 - **静态加密** — 账号 JWK 和 DNS 管理机构凭证用 `MASTER` 密钥做 AES-GCM-256 加密
 - **稳健吊销** — 按 RFC 8555 §7.6 用证书私钥签名，账号轮换后仍可吊销历史证书
 - **任务状态机** — 每分钟 cron 推进，幂等步骤，上游 CA 失败时自动回退到内置 CA
@@ -132,7 +132,7 @@ docker compose up -d
 - **多 CA，依設定選擇** — ZeroSSL（透過 EAB 自動引導的內建 CA）、Google Trust Services（GCP Service Account 自動鑄造 EAB）、以及 **Let's Encrypt**（零配置、無需 EAB —— 自我託管時的內建 CA）。每個憑證設定單獨選定主 CA 與可選的回退鏈。Let's Encrypt **僅在自我託管時可用** —— Cloudflare Workers 連不到它（CF ↔ LE 的 HTTP 525 問題），所以在 Cloudflare 上內建 CA 是 ZeroSSL。
 - **20 種語言 + 亮色/暗色模式** — 根據瀏覽器自動匹配語言，完整 RTL 支援；主題與語言偏好透過 cookie 持久化（在嚴格追蹤防護模式的瀏覽器下也工作）
 - **自動續簽** — 每個設定可獨立策略：到期前 N 天、每月 1 日、到期週的指定星期、到期前一月末日，或手動
-- **五種金鑰類型** — EC P-256、EC P-384、RSA 2048、RSA 3072、RSA 4096
+- **四種金鑰類型** — EC P-384、RSA 2048、RSA 3072、RSA 4096。不再提供 ECDSA P-256；升級後，原為 P-256 的設定會切換為 P-384，其憑證自動重簽，以 P-256 金鑰註冊的 CA 帳號也會換成 P-384
 - **靜態加密** — 帳號 JWK 和 DNS 管理機構憑據用 `MASTER` 金鑰做 AES-GCM-256 加密
 - **穩健吊銷** — 依 RFC 8555 §7.6 以憑證私鑰簽名，帳號輪換後仍可吊銷歷史憑證
 - **任務狀態機** — 每分鐘 cron 推進，冪等步驟，上游 CA 失敗時自動回退至內建 CA
