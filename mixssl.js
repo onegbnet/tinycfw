@@ -32,16 +32,26 @@ function makeLockModule({
   errorCode = "UNAUTHORIZED",
   apiBypass = () => false,
   slugBypass = () => false,
-  lockPageHtml
+  lockPageHtml,
+  cookieSecure = true,
+  openWhenUnset = true
 } = {}) {
   for (const [k, v] of Object.entries({ cookieName, hashPrefix, unlockPath, appName, lockPageHtml })) {
     if (v == null || v === "") throw new Error(`makeLockModule: missing required option "${k}"`);
+  }
+  if (cookieSecure !== true && cookieSecure !== false && cookieSecure !== "auto") {
+    throw new Error(`makeLockModule: cookieSecure must be true, false or 'auto'`);
   }
   const cookieRe = new RegExp(`(?:^|;\\s*)${cookieName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}=([^;]+)`);
   async function handleUnlock(request, env) {
     const headers = { "Content-Type": "application/json" };
     if (!isValidLock(env.LOCK)) {
-      return new Response(JSON.stringify({ ok: true }), { headers });
+      if (openWhenUnset) {
+        return new Response(JSON.stringify({ ok: true }), { headers });
+      }
+      if (env.LOCK == null || env.LOCK === "") {
+        return new Response(JSON.stringify({ ok: false, error: "LOCK_NOT_CONFIGURED" }), { status: 403, headers });
+      }
     }
     let input;
     try {
@@ -54,24 +64,28 @@ function makeLockModule({
     }
     const token = await hashToken(hashPrefix, env.LOCK);
     const maxAge = input.remember ? 2592e3 : 86400;
+    const secure = cookieSecure === true || cookieSecure === "auto" && new URL(request.url).protocol === "https:";
     return new Response(JSON.stringify({ ok: true }), {
       headers: {
         "Content-Type": "application/json",
-        "Set-Cookie": `${cookieName}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`
+        "Set-Cookie": `${cookieName}=${token}; Path=/; HttpOnly;${secure ? " Secure;" : ""} SameSite=Strict; Max-Age=${maxAge}`
       }
     });
   }
   async function isAuthorized(request, env) {
-    if (!isValidLock(env.LOCK)) return true;
+    if (!isValidLock(env.LOCK)) {
+      if (openWhenUnset) return true;
+      if (env.LOCK == null || env.LOCK === "") return false;
+    }
     if (apiBypass(request)) return true;
     const cookie = request.headers.get("Cookie") || "";
     const m = cookie.match(cookieRe);
     if (!m) return false;
     return await safeEqual(m[1], await hashToken(hashPrefix, env.LOCK));
   }
-  function renderLockPage(cdnHost) {
+  function renderLockPage(cdnHost, { htmlAttrs = "" } = {}) {
     return new Response(
-      lockPageHtml.replace(/\{\{CDN_HOST\}\}/g, cdnHost),
+      lockPageHtml.replace(/\{\{CDN_HOST\}\}/g, cdnHost).replace(/\{\{HTML_ATTRS\}\}/g, htmlAttrs),
       { headers: { "Content-Type": "text/html;charset=UTF-8" } }
     );
   }
@@ -81,6 +95,8 @@ function makeLockModule({
     unlockPath,
     appName,
     errorCode,
+    cookieSecure,
+    openWhenUnset,
     isValidLock,
     hashToken: (pw) => hashToken(hashPrefix, pw),
     safeEqual,
@@ -125,6 +141,9 @@ function buildSetCookie(name, value, opts = {}) {
   if (opts.httpOnly) parts.push("HttpOnly");
   parts.push(`SameSite=${opts.sameSite || "Lax"}`);
   return parts.join("; ");
+}
+function clearCookie(name, opts = {}) {
+  return buildSetCookie(name, "", { ...opts, maxAge: 0 });
 }
 
 var SUPPORTED_LANGS_DEFAULT = [
@@ -326,7 +345,7 @@ var main_default = `<!DOCTYPE html>
 <link rel="stylesheet" href="https://{{CDN_HOST}}/gh/onegbnet/ccs@8ece97cc2e5585de1c8afb23906d8ce0e28d42c4/overlay/style.min.css">
 <link rel="stylesheet" href="https://{{CDN_HOST}}/gh/onegbnet/ccs@8ece97cc2e5585de1c8afb23906d8ce0e28d42c4/toast/style.min.css">
 <link rel="stylesheet" href="https://{{CDN_HOST}}/gh/onegbnet/ccs@8ece97cc2e5585de1c8afb23906d8ce0e28d42c4/spinner/style.min.css">
-<link rel="stylesheet" href="https://{{CDN_HOST}}/gh/onegbnet/tinycfw@df345f0ff39d94e0b7d695d43c05b9c427f54efe/mixssl/view.min.css"></head>
+<link rel="stylesheet" href="https://{{CDN_HOST}}/gh/onegbnet/tinycfw@e4c6c203691c7194fd41d11a1cee3bcabb0d6612/mixssl/view.min.css"></head>
 <body>
 <header>
   <div class="brand">
@@ -474,8 +493,7 @@ var main_default = `<!DOCTYPE html>
     <div class="row">
       <div><label data-i18n="lbl_ca">Certificate Authority</label><select name="primary_acme_directory_name" id="certCaSel" required></select></div>
       <div><label data-i18n="lbl_keytype">Key type</label><select name="key_type">
-        <option value="ec256" selected>ECDSA P-256</option>
-        <option value="ec384">ECDSA P-384</option>
+        <option value="ec384" selected>ECDSA P-384</option>
         <option value="rsa2048">RSA 2048</option>
         <option value="rsa3072">RSA 3072</option>
         <option value="rsa4096">RSA 4096</option>
@@ -532,8 +550,8 @@ var INITIAL_LANG = "{{LANG}}";
      fetches the matching i18n-<lang>.min.js. Exposes window.LangBundle \u2014
      client.min.js waits on LangBundle.ready before applyI18n and uses
      LangBundle.load on lang switch. -->
-<script>(function(){var b="https://{{CDN_HOST}}/gh/onegbnet/tinycfw@df345f0ff39d94e0b7d695d43c05b9c427f54efe/mixssl";var s=["en","eo","fr","de","es","it","nl","da","zh-cn","zh-tw","ja","ko","ms","vi","th","ta","my","uk","he","ar"];var d="en";function load(l){return new Promise(function(r,j){var x=document.createElement('script');x.src=b+'/i18n-'+l+'.min.js';x.onload=function(){r(l)};x.onerror=function(){j(new Error('i18n-'+l+' failed'))};document.head.appendChild(x)})}var init=(function(){var g=window["INITIAL_LANG"];if(typeof g==='string'&&s.indexOf(g)>=0)return g;return typeof detectLang==='function'?detectLang(s):d})();if(s.indexOf(init)<0)init=d;window.LangBundle={initial:init,ready:load(init),load:load}})();</script>
-<script src="https://{{CDN_HOST}}/gh/onegbnet/tinycfw@df345f0ff39d94e0b7d695d43c05b9c427f54efe/mixssl/client.min.js"></script>
+<script>(function(){var b="https://{{CDN_HOST}}/gh/onegbnet/tinycfw@e4c6c203691c7194fd41d11a1cee3bcabb0d6612/mixssl";var s=["en","eo","fr","de","es","it","nl","da","zh-cn","zh-tw","ja","ko","ms","vi","th","ta","my","uk","he","ar"];var d="en";function load(l){return new Promise(function(r,j){var x=document.createElement('script');x.src=b+'/i18n-'+l+'.min.js';x.onload=function(){r(l)};x.onerror=function(){j(new Error('i18n-'+l+' failed'))};document.head.appendChild(x)})}var init=(function(){var g=window["INITIAL_LANG"];if(typeof g==='string'&&s.indexOf(g)>=0)return g;return typeof detectLang==='function'?detectLang(s):d})();if(s.indexOf(init)<0)init=d;window.LangBundle={initial:init,ready:load(init),load:load}})();</script>
+<script src="https://{{CDN_HOST}}/gh/onegbnet/tinycfw@e4c6c203691c7194fd41d11a1cee3bcabb0d6612/mixssl/client.min.js"></script>
 </body></html>`;
 
 var DEFAULT_VALID_THEMES = /* @__PURE__ */ new Set(["light", "dark"]);
@@ -545,15 +563,19 @@ function buildPrefCookies(prefs, options = {}) {
   const validThemes = options.validThemes || DEFAULT_VALID_THEMES;
   const validLangs = options.validLangs || DEFAULT_VALID_LANGS;
   const maxAge = options.maxAge || DEFAULT_MAX_AGE;
-  const cookieOpts = { maxAge, sameSite: "Lax" };
+  const cookieOpts = { maxAge, sameSite: "Lax", domain: options.domain };
   const out = [];
+  const set = (name, value) => {
+    if (options.domain) out.push(clearCookie(name, { sameSite: "Lax" }));
+    out.push(buildSetCookie(name, value, cookieOpts));
+  };
   if (typeof prefs.theme === "string") {
     if (!validThemes.has(prefs.theme)) throw new Error("Invalid theme");
-    out.push(buildSetCookie(cookieNames.theme, prefs.theme, cookieOpts));
+    set(cookieNames.theme, prefs.theme);
   }
   if (typeof prefs.lang === "string") {
     if (!validLangs.has(prefs.lang)) throw new Error("Invalid lang");
-    out.push(buildSetCookie(cookieNames.lang, prefs.lang, cookieOpts));
+    set(cookieNames.lang, prefs.lang);
   }
   return out;
 }
@@ -668,7 +690,7 @@ var SCHEMA_SQL = [
     domains_json TEXT NOT NULL,
     primary_acme_directory_name TEXT NOT NULL,
     fallback_acme_directory_names_json TEXT,
-    key_type TEXT NOT NULL DEFAULT 'ec256',
+    key_type TEXT NOT NULL DEFAULT 'ec384',
     auto_renew_policy TEXT NOT NULL DEFAULT 'manual',
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL DEFAULT 0,
@@ -711,6 +733,7 @@ var SCHEMA_SQL = [
     level TEXT NOT NULL,
     message TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_jobs_pending ON jobs(state, next_tick_at, lease_until)`,
   `CREATE INDEX IF NOT EXISTS idx_certs_conf ON certs(conf_id, expires_at)`,
   `CREATE INDEX IF NOT EXISTS idx_logs_job ON job_logs(job_id, ts)`,
@@ -748,10 +771,11 @@ async function ensureSchema(env) {
   for (const sql of SCHEMA_SQL) {
     await env.DATA.prepare(sql).run();
   }
+  await env.DATA.prepare(`UPDATE cert_confs SET key_type = 'ec384' WHERE key_type = 'ec256'`).run();
 }
 
 async function generateEcKeyPair(curve) {
-  curve = curve || "P-256";
+  curve = curve || "P-384";
   const kp = await crypto.subtle.generateKey(
     { name: "ECDSA", namedCurve: curve },
     true,
@@ -765,7 +789,7 @@ async function importEcPrivateKey(privateJwk) {
   return crypto.subtle.importKey(
     "jwk",
     privateJwk,
-    { name: "ECDSA", namedCurve: "P-256" },
+    { name: "ECDSA", namedCurve: privateJwk.crv || "P-256" },
     true,
     ["sign"]
   );
@@ -774,12 +798,15 @@ async function jwkThumbprint(publicJwk) {
   const canonical = `{"crv":"${publicJwk.crv}","kty":"${publicJwk.kty}","x":"${publicJwk.x}","y":"${publicJwk.y}"}`;
   return b64uEncode(await sha256(canonical));
 }
-async function jwsSignEs256(privateKey, protectedHeader, payloadObj) {
+function jwsAlgForCurve(crv) {
+  return crv === "P-384" ? "ES384" : "ES256";
+}
+async function jwsSignEc(privateKey, protectedHeader, payloadObj) {
   const protectedB64 = b64uEncode(enc.encode(JSON.stringify(protectedHeader)));
   const payloadB64 = payloadObj === "" || payloadObj === void 0 ? "" : b64uEncode(enc.encode(JSON.stringify(payloadObj)));
   const signingInput = enc.encode(`${protectedB64}.${payloadB64}`);
   const sigRaw = new Uint8Array(
-    await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, privateKey, signingInput)
+    await crypto.subtle.sign({ name: "ECDSA", hash: protectedHeader.alg === "ES384" ? "SHA-384" : "SHA-256" }, privateKey, signingInput)
   );
   return { protected: protectedB64, payload: payloadB64, signature: b64uEncode(sigRaw) };
 }
@@ -1055,8 +1082,9 @@ async function acmeNewNonce(dir) {
 }
 async function acmeSignedPost(dir, account, url, payload, useJwk) {
   if (!account.nonce) account.nonce = await acmeNewNonce(dir);
-  const protectedHeader = useJwk ? { alg: "ES256", jwk: account.publicJwk, nonce: account.nonce, url } : { alg: "ES256", kid: account.kid, nonce: account.nonce, url };
-  const jws = await jwsSignEs256(account.privateKey, protectedHeader, payload);
+  const alg = jwsAlgForCurve(account.publicJwk.crv);
+  const protectedHeader = useJwk ? { alg, jwk: account.publicJwk, nonce: account.nonce, url } : { alg, kid: account.kid, nonce: account.nonce, url };
+  const jws = await jwsSignEc(account.privateKey, protectedHeader, payload);
   const r = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/jose+json", "User-Agent": "mixssl/0.1" },
@@ -1064,6 +1092,18 @@ async function acmeSignedPost(dir, account, url, payload, useJwk) {
   });
   account.nonce = r.headers.get("Replay-Nonce") || null;
   return r;
+}
+async function acmeKeyChange(dir, account, newKp) {
+  if (!dir.keyChange) throw new Error("CA directory has no keyChange endpoint");
+  const inner = await jwsSignEc(
+    newKp.privateKey,
+    { alg: jwsAlgForCurve(newKp.publicJwk.crv), jwk: newKp.publicJwk, url: dir.keyChange },
+    { account: account.kid, oldKey: account.publicJwk }
+  );
+  const r = await acmeSignedPost(dir, account, dir.keyChange, inner, false);
+  if (r.status !== 200) {
+    throw new Error(`acme keyChange failed ${r.status}: ${await r.text()}`);
+  }
 }
 async function acmePostAsGet(dir, account, url) {
   return acmeSignedPost(dir, account, url, "", false);
@@ -1491,7 +1531,7 @@ async function loadAcmeAccount(env, directoryName) {
   a.directory_url = dir.url;
   const privJwk = JSON.parse(await aesDecrypt(env, a.jwk_encrypted));
   const privateKey = await importEcPrivateKey(privJwk);
-  const publicJwk = { kty: "EC", crv: "P-256", x: privJwk.x, y: privJwk.y };
+  const publicJwk = { kty: "EC", crv: privJwk.crv || "P-256", x: privJwk.x, y: privJwk.y };
   let eab = null, saJson = null;
   if (a.conf) {
     try {
@@ -1536,6 +1576,97 @@ async function ensureAcmeKid(env, loaded, dir) {
   loaded.account.kid = kid;
   return kid;
 }
+var rollTried = /* @__PURE__ */ new Map();
+var rollSettled = /* @__PURE__ */ new Set();
+var ROLL_RETRY_S = 3600;
+async function adoptAccountKey(env, id, confObj, privJwk) {
+  delete confObj.pending_jwk;
+  const confEnc = Object.keys(confObj).length ? await aesEncrypt(env, JSON.stringify(confObj)) : null;
+  await env.DATA.prepare("UPDATE acme_accounts SET jwk_encrypted = ?, conf = ? WHERE id = ?").bind(await aesEncrypt(env, JSON.stringify(privJwk)), confEnc, id).run();
+}
+async function rollAccountKey(env, directoryName) {
+  rollTried.set(directoryName, now());
+  const loaded = await loadAcmeAccount(env, directoryName);
+  if (loaded.account.publicJwk.crv !== "P-256") {
+    rollSettled.add(directoryName);
+    return false;
+  }
+  if (!loaded.kid) {
+    const fresh = await generateEcKeyPair();
+    await env.DATA.prepare("UPDATE acme_accounts SET jwk_encrypted = ? WHERE id = ? AND kid IS NULL").bind(await aesEncrypt(env, JSON.stringify(fresh.privateJwk)), loaded.row.id).run();
+    rollSettled.add(directoryName);
+    return true;
+  }
+  const dir = await acmeFetchDirectory(loaded.directoryUrl);
+  let confObj = {};
+  if (loaded.row.conf) {
+    try {
+      confObj = JSON.parse(await aesDecrypt(env, loaded.row.conf));
+    } catch {
+      confObj = {};
+    }
+  }
+  if (confObj.pending_jwk) {
+    const p = confObj.pending_jwk;
+    const probe = {
+      privateKey: await importEcPrivateKey(p),
+      publicJwk: { kty: "EC", crv: p.crv, x: p.x, y: p.y },
+      kid: loaded.kid,
+      nonce: null
+    };
+    const r = await acmePostAsGet(dir, probe, loaded.kid);
+    if (r.ok) {
+      await adoptAccountKey(env, loaded.row.id, confObj, p);
+      rollSettled.add(directoryName);
+      return true;
+    }
+  }
+  const kp = await generateEcKeyPair();
+  if (dir.keyChange) {
+    confObj.pending_jwk = kp.privateJwk;
+    await env.DATA.prepare("UPDATE acme_accounts SET conf = ? WHERE id = ?").bind(await aesEncrypt(env, JSON.stringify(confObj)), loaded.row.id).run();
+    try {
+      await acmeKeyChange(dir, loaded.account, kp);
+      await adoptAccountKey(env, loaded.row.id, confObj, kp.privateJwk);
+      rollSettled.add(directoryName);
+      return true;
+    } catch (e) {
+      if (!/keyChange failed (404|405|500|501)\b/.test(e && e.message || "")) throw e;
+      console.warn(`acme account ${directoryName}: keyChange not implemented by CA, re-registering with new key`);
+    }
+  }
+  await reregisterWithNewKey(env, loaded, dir, kp, confObj);
+  rollSettled.add(directoryName);
+  return true;
+}
+async function reregisterWithNewKey(env, loaded, dir, kp, confObj) {
+  let eab = loaded.eab;
+  if (!eab && loaded.saJson) {
+    const m = await gcpMintPublicCaEab(loaded.saJson);
+    eab = { kid: m.keyId, hmac: m.b64MacKey };
+  }
+  const account = { privateKey: kp.privateKey, publicJwk: kp.publicJwk, kid: null, nonce: null };
+  const eabJws = eab ? await buildEab(eab.kid, eab.hmac, kp.publicJwk, dir.newAccount) : null;
+  const kid = await acmeNewAccount(dir, account, loaded.contact, eabJws);
+  delete confObj.pending_jwk;
+  const confEnc = Object.keys(confObj).length ? await aesEncrypt(env, JSON.stringify(confObj)) : null;
+  await env.DATA.prepare("UPDATE acme_accounts SET jwk_encrypted = ?, kid = ?, conf = ? WHERE id = ?").bind(await aesEncrypt(env, JSON.stringify(kp.privateJwk)), kid, confEnc, loaded.row.id).run();
+  console.log(`acme account ${loaded.row.directory_name}: re-registered with a P-384 key`);
+}
+async function rollAccountKeys(env) {
+  const rows = (await env.DATA.prepare("SELECT directory_name FROM acme_accounts").all()).results || [];
+  for (const { directory_name: name } of rows) {
+    if (rollSettled.has(name)) continue;
+    if (now() - (rollTried.get(name) || 0) < ROLL_RETRY_S) continue;
+    try {
+      if (await rollAccountKey(env, name)) console.log(`acme account ${name}: key rolled over to P-384`);
+    } catch (e) {
+      rollTried.set(name, now());
+      console.error(`acme account ${name}: key rollover failed (will retry in ${ROLL_RETRY_S}s):`, e && e.message || e);
+    }
+  }
+  return rows.filter((r) => !rollSettled.has(r.directory_name)).length;
+}
 async function tickJob(env, jobId) {
   const t = now();
   const lease = t + 120;
@@ -1548,7 +1679,23 @@ async function tickJob(env, jobId) {
   const job = await env.DATA.prepare("SELECT * FROM jobs WHERE id = ?").bind(jobId).first();
   if (!job) return { skipped: true };
   const conf = await env.DATA.prepare("SELECT * FROM cert_confs WHERE id = ? AND deleted_at IS NULL").bind(job.conf_id).first();
-  if (!conf) throw new Error(`certificate ${job.conf_id} missing or deleted`);
+  if (!conf) {
+    const msg = `certificate ${job.conf_id} missing or deleted`;
+    try {
+      await logJob(env, jobId, "error", `${msg} \u2014 job abandoned`);
+    } catch {
+    }
+    try {
+      const sd = job.step_data_json ? JSON.parse(job.step_data_json) : {};
+      await cleanupTxtRecords(env, jobId, sd);
+    } catch {
+    }
+    await env.DATA.prepare(
+      `UPDATE jobs SET state='failed', error=?, lease_until=0, lease_token=NULL, updated_at=?
+        WHERE id=? AND lease_token=?`
+    ).bind(msg, t, jobId, myToken).run();
+    return { ok: false, error: msg };
+  }
   let stepData = {};
   try {
     stepData = job.step_data_json ? JSON.parse(job.step_data_json) : {};
@@ -1752,7 +1899,7 @@ async function advanceState(env, job, conf, stepData) {
     return { nextState: "finalize", stepData: { ...stepData, authzs: updated }, log: `authz all valid: ${statuses.join(" ")}` };
   }
   if (state === "finalize") {
-    const kt = conf.key_type || "ec256";
+    const kt = conf.key_type || "ec384";
     let certPrivateKey, csrDer;
     if (kt.startsWith("rsa")) {
       const bits = parseInt(kt.slice(3), 10) || 2048;
@@ -1760,7 +1907,7 @@ async function advanceState(env, job, conf, stepData) {
       csrDer = await buildCsrRsa(domains, rsaKp.privateKey, rsaKp.spki);
       certPrivateKey = rsaKp.privateKey;
     } else {
-      const curve = kt === "ec384" ? "P-384" : "P-256";
+      const curve = "P-384";
       const ecKp = await generateEcKeyPair(curve);
       csrDer = await buildCsrEcdsa(domains, ecKp.privateKey, ecKp.publicJwk, curve);
       certPrivateKey = ecKp.privateKey;
@@ -1794,7 +1941,7 @@ async function advanceState(env, job, conf, stepData) {
     await env.DATA.prepare(
       `INSERT INTO certs (conf_id, cert_pem, chain_pem, key_pem_encrypted, expires_at, issued_at, acme_directory_name, key_type, domains_json)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(conf.id, leaf, chain, stepData.certKeyPemEnc, expiresAt, now(), job.acme_directory_name, conf.key_type || "ec256", conf.domains_json).run();
+    ).bind(conf.id, leaf, chain, stepData.certKeyPemEnc, expiresAt, now(), job.acme_directory_name, conf.key_type || "ec384", conf.domains_json).run();
     const actualCa = loaded.row.directory_name;
     if (actualCa && conf.primary_acme_directory_name !== actualCa) {
       await env.DATA.prepare("UPDATE cert_confs SET primary_acme_directory_name = ? WHERE id = ?").bind(actualCa, conf.id).run();
@@ -1810,6 +1957,31 @@ async function advanceState(env, job, conf, stepData) {
     return { nextState: "done", stepData: {}, log: "TXT cleanup complete" };
   }
   throw new Error(`unknown state: ${state}`);
+}
+async function abandonJobsForConf(env, confId, reason) {
+  const t = now();
+  const rows = (await env.DATA.prepare(
+    `SELECT id, step_data_json FROM jobs
+      WHERE conf_id = ? AND state NOT IN ('done','failed') AND lease_until < ?`
+  ).bind(confId, t).all()).results || [];
+  let ended = 0;
+  for (const j of rows) {
+    const r = await env.DATA.prepare(
+      `UPDATE jobs SET state='failed', error=?, lease_until=0, lease_token=NULL, updated_at=?
+        WHERE id=? AND state NOT IN ('done','failed') AND lease_until < ?`
+    ).bind(reason, t, j.id, t).run();
+    if (!r.meta || !r.meta.changes) continue;
+    ended++;
+    try {
+      await logJob(env, j.id, "error", `${reason} \u2014 job abandoned`);
+    } catch {
+    }
+    try {
+      await cleanupTxtRecords(env, j.id, j.step_data_json ? JSON.parse(j.step_data_json) : {});
+    } catch {
+    }
+  }
+  return ended;
 }
 async function cleanupTxtRecords(env, jobId, stepData) {
   if (!stepData.authzs) return;
@@ -1931,6 +2103,81 @@ async function scanAndCreateRenewals(env) {
     created++;
   }
   return created;
+}
+var UPGRADE_PER_TICK = 3;
+async function upgradeLegacyKeyCerts(env) {
+  const t = now();
+  const rows = await env.DATA.prepare(
+    `SELECT s.id AS conf_id, s.primary_acme_directory_name
+       FROM cert_confs s
+      WHERE s.deleted_at IS NULL
+        AND s.key_type != 'ec256'
+        AND (SELECT c.key_type FROM certs c
+              WHERE c.conf_id = s.id AND c.revoked_at IS NULL
+              ORDER BY c.id DESC LIMIT 1) = 'ec256'
+        AND EXISTS (SELECT 1 FROM acme_accounts a
+                     WHERE a.directory_name = s.primary_acme_directory_name AND a.kid IS NOT NULL)
+        AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.conf_id = s.id
+                         AND (j.state NOT IN ('done','failed') OR j.created_at > ?))
+      ORDER BY s.id LIMIT ?`
+  ).bind(t - 3600, UPGRADE_PER_TICK).all();
+  let created = 0;
+  for (const c of rows.results || []) {
+    await env.DATA.prepare(
+      `INSERT INTO jobs (conf_id, acme_directory_name, acme_account_attempt_index, state, next_tick_at, created_at, updated_at)
+       VALUES (?, ?, 0, 'new', ?, ?, ?)`
+    ).bind(c.conf_id, c.primary_acme_directory_name, t, t, t).run();
+    created++;
+  }
+  return created;
+}
+var p256Done = false;
+var p256LastSummary = "";
+async function runP256Upgrade(env) {
+  if (p256Done) return;
+  if (Math.floor(now() / 60) % 5 !== 2) return;
+  const mark = await env.DATA.prepare(`SELECT 1 AS x FROM meta WHERE k = 'p256_upgrade_done'`).first();
+  if (mark) {
+    p256Done = true;
+    return;
+  }
+  const accountsLeft = await rollAccountKeys(env);
+  const queued = await upgradeLegacyKeyCerts(env);
+  const s = await env.DATA.prepare(
+    `SELECT COALESCE(SUM(lk = 'ec256'), 0) AS ec256, COALESCE(SUM(lk IS NULL), 0) AS nullkt
+       FROM (SELECT (SELECT c.key_type FROM certs c WHERE c.conf_id = s.id AND c.revoked_at IS NULL
+                      ORDER BY c.id DESC LIMIT 1) AS lk
+               FROM cert_confs s
+              WHERE s.deleted_at IS NULL
+                AND EXISTS (SELECT 1 FROM certs c WHERE c.conf_id = s.id AND c.revoked_at IS NULL))`
+  ).first();
+  const certsLeft = s && s.ec256 || 0, nullKt = s && s.nullkt || 0;
+  let why = "";
+  if (certsLeft > 0) {
+    const d = (await env.DATA.prepare(
+      `SELECT s.id, s.primary_acme_directory_name AS ca, s.key_type AS kt,
+              EXISTS (SELECT 1 FROM acme_accounts a WHERE a.directory_name = s.primary_acme_directory_name AND a.kid IS NOT NULL) AS acct,
+              EXISTS (SELECT 1 FROM jobs j WHERE j.conf_id = s.id AND j.state NOT IN ('done','failed')) AS active,
+              EXISTS (SELECT 1 FROM jobs j WHERE j.conf_id = s.id AND j.created_at > ?) AS recent,
+              (SELECT j.id || ':' || j.state || ':' || COALESCE(substr(j.error, 1, 240), '')
+                 FROM jobs j WHERE j.conf_id = s.id ORDER BY j.id DESC LIMIT 1) AS lastjob
+         FROM cert_confs s
+        WHERE s.deleted_at IS NULL
+          AND (SELECT c.key_type FROM certs c WHERE c.conf_id = s.id AND c.revoked_at IS NULL ORDER BY c.id DESC LIMIT 1) = 'ec256'
+        LIMIT 5`
+    ).bind(now() - 3600).all()).results || [];
+    why = " [" + d.map((r) => `conf#${r.id} ca=${r.ca} conf_kt=${r.kt} acct=${r.acct} activeJob=${r.active} jobIn1h=${r.recent} lastJob=${r.lastjob}`).join("; ") + "]";
+  }
+  const summary = `p256 upgrade: P-256 certs left=${certsLeft} (key_type unknown=${nullKt}), P-256 accounts left=${accountsLeft}${why}`;
+  if (summary !== p256LastSummary || queued) {
+    console.log(summary + (queued ? `, queued ${queued} reissue job(s) now` : ""));
+    p256LastSummary = summary;
+  }
+  if (certsLeft === 0 && accountsLeft === 0) {
+    await env.DATA.prepare(`INSERT OR REPLACE INTO meta (k, v) VALUES ('p256_upgrade_done', ?)`).bind(String(now())).run();
+    p256Done = true;
+    console.log("p256 upgrade: complete \u2014 marker written, cron no longer checks");
+  }
 }
 function builtinCaName(env) {
   return env && env.__selfHost ? "Let's Encrypt" : "ZeroSSL";
@@ -4705,7 +4952,7 @@ async function apiListCertConfs(env) {
   return json(rows);
 }
 var VALID_RENEW_POLICIES = /* @__PURE__ */ new Set(["manual", "days:30", "days:15", "days:7", "days:3", "last_of_prev_month", "first_of_month", "sunday_of_week", "monday_of_week"]);
-var VALID_KEY_TYPES = /* @__PURE__ */ new Set(["ec256", "ec384", "rsa2048", "rsa3072", "rsa4096"]);
+var VALID_KEY_TYPES = /* @__PURE__ */ new Set(["ec384", "rsa2048", "rsa3072", "rsa4096"]);
 async function apiCreateCertConf(env, body) {
   if (!body.domains || !body.primary_acme_directory_name) {
     return json({ error: "domains and CA are required" }, 400);
@@ -4717,7 +4964,8 @@ async function apiCreateCertConf(env, body) {
   if (v.error) return json({ error: v.error }, 400);
   if (!body.name || !body.name.trim()) body.name = `cert-${randHex(8)}`;
   const policy = VALID_RENEW_POLICIES.has(body.auto_renew_policy) ? body.auto_renew_policy : "manual";
-  const keyType = VALID_KEY_TYPES.has(body.key_type) ? body.key_type : "ec256";
+  if (body.key_type != null && !VALID_KEY_TYPES.has(body.key_type)) return json({ error: "invalid key_type" }, 400);
+  const keyType = body.key_type || "ec384";
   try {
     const r = await env.DATA.prepare(
       `INSERT INTO cert_confs (name, domains_json, primary_acme_directory_name, auto_renew_policy, key_type, created_at)
@@ -4868,7 +5116,13 @@ async function apiDeleteCertConf(env, id) {
     "UPDATE cert_confs SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL"
   ).bind(now(), id).run();
   if (!r.meta.changes) return json({ error: "not found" }, 404);
-  return json({ ok: true });
+  let jobsEnded = 0;
+  try {
+    jobsEnded = await abandonJobsForConf(env, id, `certificate ${id} deleted`);
+  } catch (e) {
+    console.error("delete cert: ending its jobs failed:", e && e.message || e);
+  }
+  return json({ ok: true, jobsEnded });
 }
 async function apiRevokeConf(env, confId) {
   try {
@@ -5080,7 +5334,7 @@ var lockModule = makeLockModule({
   appName: "MixSSL",
   errorCode: "Unauthorized",
   lockPageHtml: `<!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"{{HTML_ATTRS}}><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MixSSL</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M12 2L4 6v6c0 5 3.5 9 8 10 4.5-1 8-5 8-10V6l-8-4z'/%3E%3C/svg%3E">
 <style>
@@ -5208,10 +5462,7 @@ body {
 <body>
 <div class="lock-card">
   <div class="lock-icon" aria-hidden="true">
-    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-      <rect x="4" y="11" width="16" height="9" rx="2"/>
-      <path d="M8 11V7a4 4 0 018 0v4"/>
-    </svg>
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>
   </div>
   <h1 id="lockTitle">MixSSL</h1>
   <p id="lockMsg">Enter password to continue</p>
@@ -5264,6 +5515,11 @@ async function runCron(env, cronStr) {
     } catch (e) {
       console.error(`tick job ${row.id} failed:`, e);
     }
+  }
+  try {
+    await runP256Upgrade(env);
+  } catch (e) {
+    console.error("cron: P-256 upgrade pass failed", e);
   }
   if ((cronStr || "").startsWith("0 0 ") || new Date(t * 1e3).getUTCHours() === 0 && new Date(t * 1e3).getUTCMinutes() === 0) {
     try {
