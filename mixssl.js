@@ -3,8 +3,8 @@ function isValidLock(val) {
 }
 async function hashToken(prefix, pw) {
   const data = new TextEncoder().encode(prefix + pw);
-  const hash = await crypto.subtle.digest("SHA-256", data);
-  return Array.from(new Uint8Array(hash)).map((b2) => b2.toString(16).padStart(2, "0")).join("");
+  const hash2 = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(hash2)).map((b2) => b2.toString(16).padStart(2, "0")).join("");
 }
 async function safeEqual(a, b2) {
   const enc2 = new TextEncoder();
@@ -345,7 +345,7 @@ var main_default = `<!DOCTYPE html>
 <link rel="stylesheet" href="https://{{CDN_HOST}}/gh/onegbnet/ccs@8ece97cc2e5585de1c8afb23906d8ce0e28d42c4/overlay/style.min.css">
 <link rel="stylesheet" href="https://{{CDN_HOST}}/gh/onegbnet/ccs@8ece97cc2e5585de1c8afb23906d8ce0e28d42c4/toast/style.min.css">
 <link rel="stylesheet" href="https://{{CDN_HOST}}/gh/onegbnet/ccs@8ece97cc2e5585de1c8afb23906d8ce0e28d42c4/spinner/style.min.css">
-<link rel="stylesheet" href="https://{{CDN_HOST}}/gh/onegbnet/tinycfw@e4c6c203691c7194fd41d11a1cee3bcabb0d6612/mixssl/view.min.css"></head>
+<link rel="stylesheet" href="https://{{CDN_HOST}}/gh/onegbnet/tinycfw@52747f45ce8e80f11733e1fca28e8480e09251a9/mixssl/view.min.css"></head>
 <body>
 <header>
   <div class="brand">
@@ -405,7 +405,7 @@ var main_default = `<!DOCTYPE html>
   <h2 id="certsTitle" data-i18n="h_certs" style="margin:16px 0 10px 0;display:none">Certificates</h2>
   <div id="confList"><div class="modal-loading"><div class="spinner"></div><span data-i18n="loading">Loading\u2026</span></div></div>
 </main>
-<footer style="text-align:center;padding:1rem 0;font-size:.75rem;color:var(--footer-color,inherit)">\xA9 <span id="footerYear"></span> <a href="https://go.gb.net/gaobo" target="_blank" style="color:var(--footer-color,inherit);text-decoration:none;border-bottom:1px dashed var(--footer-border,currentColor)"><img src="https://{{CDN_HOST}}/gh/onegbnet/ccs@8ece97cc2e5585de1c8afb23906d8ce0e28d42c4/gaobo.png" alt="" style="height:20px;vertical-align:middle;margin:0 2px;"><span id="footerBrand"></span></a> <span id="footerProd"></span> <a href="https://github.com/onegbnet/tinyutils/blob/master/LICENSE" target="_blank" style="color:var(--footer-color,inherit);text-decoration:none;border-bottom:1px dashed var(--footer-border,currentColor)">MIT License</a></footer>
+<footer style="text-align:center;padding:1rem 0;font-size:.75rem;color:var(--footer-color,inherit)">\xA9 <span id="footerYear"></span> <a href="https://go.gb.net/gaobo" target="_blank" style="color:var(--footer-color,inherit);text-decoration:none;border-bottom:1px dashed var(--footer-border,currentColor)"><img src="https://{{CDN_HOST}}/npm/@pckgs/ccs@1.2.1/gaobo.png" alt="" style="height:20px;vertical-align:middle;margin:0 2px;"><span id="footerBrand"></span></a> <span id="footerProd"></span> <a href="https://github.com/onegbnet/tinyutils/blob/master/LICENSE" target="_blank" style="color:var(--footer-color,inherit);text-decoration:none;border-bottom:1px dashed var(--footer-border,currentColor)">MIT License</a></footer>
 
 
 <div id="toasts"></div>
@@ -550,8 +550,8 @@ var INITIAL_LANG = "{{LANG}}";
      fetches the matching i18n-<lang>.min.js. Exposes window.LangBundle \u2014
      client.min.js waits on LangBundle.ready before applyI18n and uses
      LangBundle.load on lang switch. -->
-<script>(function(){var b="https://{{CDN_HOST}}/gh/onegbnet/tinycfw@e4c6c203691c7194fd41d11a1cee3bcabb0d6612/mixssl";var s=["en","eo","fr","de","es","it","nl","da","zh-cn","zh-tw","ja","ko","ms","vi","th","ta","my","uk","he","ar"];var d="en";function load(l){return new Promise(function(r,j){var x=document.createElement('script');x.src=b+'/i18n-'+l+'.min.js';x.onload=function(){r(l)};x.onerror=function(){j(new Error('i18n-'+l+' failed'))};document.head.appendChild(x)})}var init=(function(){var g=window["INITIAL_LANG"];if(typeof g==='string'&&s.indexOf(g)>=0)return g;return typeof detectLang==='function'?detectLang(s):d})();if(s.indexOf(init)<0)init=d;window.LangBundle={initial:init,ready:load(init),load:load}})();</script>
-<script src="https://{{CDN_HOST}}/gh/onegbnet/tinycfw@e4c6c203691c7194fd41d11a1cee3bcabb0d6612/mixssl/client.min.js"></script>
+<script>(function(){var b="https://{{CDN_HOST}}/gh/onegbnet/tinycfw@52747f45ce8e80f11733e1fca28e8480e09251a9/mixssl";var s=["en","eo","fr","de","es","it","nl","da","zh-cn","zh-tw","ja","ko","ms","vi","th","ta","my","uk","he","ar"];var d="en";function load(l){return new Promise(function(r,j){var x=document.createElement('script');x.src=b+'/i18n-'+l+'.min.js';x.onload=function(){r(l)};x.onerror=function(){j(new Error('i18n-'+l+' failed'))};document.head.appendChild(x)})}var init=(function(){var g=window["INITIAL_LANG"];if(typeof g==='string'&&s.indexOf(g)>=0)return g;return typeof detectLang==='function'?detectLang(s):d})();if(s.indexOf(init)<0)init=d;window.LangBundle={initial:init,ready:load(init),load:load}})();</script>
+<script src="https://{{CDN_HOST}}/gh/onegbnet/tinycfw@52747f45ce8e80f11733e1fca28e8480e09251a9/mixssl/client.min.js"></script>
 </body></html>`;
 
 var DEFAULT_VALID_THEMES = /* @__PURE__ */ new Set(["light", "dark"]);
@@ -734,14 +734,27 @@ var SCHEMA_SQL = [
     message TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)`,
-  `CREATE INDEX IF NOT EXISTS idx_jobs_pending ON jobs(state, next_tick_at, lease_until)`,
+  // D1 bills and caps ROWS READ, so every recurring query must be index-bound.
+  // Partial index over unfinished jobs only: queries must spell the predicate
+  // exactly `state NOT IN ('done','failed')` for SQLite to pick it up.
+  `CREATE INDEX IF NOT EXISTS idx_jobs_open ON jobs(next_tick_at) WHERE state NOT IN ('done','failed')`,
+  `CREATE INDEX IF NOT EXISTS idx_jobs_open_conf ON jobs(conf_id) WHERE state NOT IN ('done','failed')`,
+  `CREATE INDEX IF NOT EXISTS idx_jobs_conf ON jobs(conf_id, created_at)`,
+  `DROP INDEX IF EXISTS idx_jobs_pending`,
+  // superseded; only cost writes
   `CREATE INDEX IF NOT EXISTS idx_certs_conf ON certs(conf_id, expires_at)`,
+  // (conf_id, rowid) — "latest cert of a conf" is a single index seek.
+  `CREATE INDEX IF NOT EXISTS idx_certs_latest ON certs(conf_id)`,
   `CREATE INDEX IF NOT EXISTS idx_logs_job ON job_logs(job_id, ts)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_cert_confs_name ON cert_confs(name) WHERE deleted_at IS NULL`
 ];
 var ACME_DIRECTORIES = {
   "ZeroSSL": { url: "https://acme.zerossl.com/v2/DV90", eab: 1 },
-  "Google Trust Services": { url: "https://dv.acme-v02.api.pki.goog/directory", eab: 1 }
+  "Google Trust Services": { url: "https://dv.acme-v02.api.pki.goog/directory", eab: 1 },
+  // AWS Certificate Manager: every AWS account has its own endpoint URL, so it
+  // is stored with the ACME account (url: null here). Domains are validated in
+  // AWS beforehand, and only these key types are accepted.
+  "AWS ACM": { url: null, eab: 1, urlPattern: /^https:\/\/acm-acme-enroll\.[a-z0-9-]+\.api\.aws\/[A-Za-z0-9-]+\/directory$/, keyTypes: ["ec384", "rsa2048"], prevalidated: true }
 };
 var SELF_HOST_DIRECTORIES = {
   "Let's Encrypt": { url: "https://acme-v02.api.letsencrypt.org/directory", eab: 0 }
@@ -755,7 +768,9 @@ function acmeDirectoryByName(name) {
 function availableDirectories(env) {
   return env && env.__selfHost ? KNOWN_DIRECTORIES : ACME_DIRECTORIES;
 }
-async function ensureSchema(env) {
+var schemaDone = false;
+async function ensureSchema(env, { force = false } = {}) {
+  if (schemaDone && !force) return;
   let stale = false;
   try {
     const cols = await env.DATA.prepare(`PRAGMA table_info(certs)`).all();
@@ -772,6 +787,7 @@ async function ensureSchema(env) {
     await env.DATA.prepare(sql).run();
   }
   await env.DATA.prepare(`UPDATE cert_confs SET key_type = 'ec384' WHERE key_type = 'ec256'`).run();
+  schemaDone = true;
 }
 
 async function generateEcKeyPair(curve) {
@@ -941,7 +957,7 @@ async function buildCsrEcdsa(domains, certPrivateKey, certPublicJwk, curve) {
   const x = b64uDecode(certPublicJwk.x);
   const y = b64uDecode(certPublicJwk.y);
   const pubXY = concatBytes(x, y);
-  const hash = curve === "P-384" ? "SHA-384" : "SHA-256";
+  const hash2 = curve === "P-384" ? "SHA-384" : "SHA-256";
   const sigOid = curve === "P-384" ? OID_ECDSA_WITH_SHA384 : OID_ECDSA_WITH_SHA256;
   const coordLen = curve === "P-384" ? 48 : 32;
   const certificationRequestInfo = derSeq(
@@ -951,7 +967,7 @@ async function buildCsrEcdsa(domains, certPrivateKey, certPublicJwk, curve) {
     attributesWithSan(domains)
   );
   const sigRaw = new Uint8Array(
-    await crypto.subtle.sign({ name: "ECDSA", hash }, certPrivateKey, certificationRequestInfo)
+    await crypto.subtle.sign({ name: "ECDSA", hash: hash2 }, certPrivateKey, certificationRequestInfo)
   );
   const r = sigRaw.slice(0, coordLen);
   const s = sigRaw.slice(coordLen, coordLen * 2);
@@ -1128,9 +1144,10 @@ async function acmeNewAccount(dir, account, contact, eab) {
   if (!account.kid) throw new Error("acme newAccount: no Location header");
   return account.kid;
 }
-async function acmeNewOrder(dir, account, domains) {
+async function acmeNewOrder(dir, account, domains, replaces) {
   const identifiers = domains.map((d) => ({ type: "dns", value: d }));
-  const r = await acmeSignedPost(dir, account, dir.newOrder, { identifiers }, false);
+  const payload = replaces ? { identifiers, replaces } : { identifiers };
+  const r = await acmeSignedPost(dir, account, dir.newOrder, payload, false);
   if (r.status !== 201) {
     const body = await r.text();
     throw new Error(`acme newOrder failed ${r.status}: ${body}`);
@@ -1215,6 +1232,76 @@ async function keyAuthorization(token, accountPublicJwk) {
 }
 async function dnsChallengeTxtValue(keyAuth) {
   return b64uEncode(await sha256(keyAuth));
+}
+function ariCertIds(certPem) {
+  const b64 = certPem.replace(/-----(BEGIN|END) CERTIFICATE-----/g, "").replace(/\s+/g, "");
+  const bin = atob(b64), buf = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  const tlv = (at) => {
+    const tag = buf[at];
+    let q2 = at + 1, len = buf[q2++];
+    if (len & 128) {
+      const n = len & 127;
+      len = 0;
+      for (let i = 0; i < n; i++) len = len * 256 + buf[q2++];
+    }
+    return { tag, start: q2, end: q2 + len };
+  };
+  const cert = tlv(0), tbs = tlv(cert.start);
+  let e = tlv(tbs.start);
+  if (e.tag === 160) e = tlv(e.end);
+  const serial = buf.slice(e.start, e.end);
+  let q = e.end;
+  for (let i = 0; i < 5; i++) q = tlv(q).end;
+  let extsWrap = null;
+  while (q < tbs.end) {
+    const t = tlv(q);
+    if (t.tag === 163) {
+      extsWrap = t;
+      break;
+    }
+    q = t.end;
+  }
+  if (!extsWrap) throw new Error("certificate has no extensions");
+  const exts = tlv(extsWrap.start);
+  let kid = null;
+  for (let x = exts.start; x < exts.end; ) {
+    const ex = tlv(x), oid = tlv(ex.start);
+    if (oid.end - oid.start === 3 && buf[oid.start] === 85 && buf[oid.start + 1] === 29 && buf[oid.start + 2] === 35) {
+      let v = tlv(oid.end);
+      if (v.tag === 1) v = tlv(v.end);
+      const seq = tlv(v.start);
+      for (let y = seq.start; y < seq.end; ) {
+        const f = tlv(y);
+        if (f.tag === 128) {
+          kid = buf.slice(f.start, f.end);
+          break;
+        }
+        y = f.end;
+      }
+    }
+    x = ex.end;
+  }
+  if (!kid) throw new Error("certificate has no authority key identifier");
+  const ids = [b64uEncode(kid) + "." + b64uEncode(serial)];
+  if (serial.length > 1 && serial[0] === 0) ids.push(b64uEncode(kid) + "." + b64uEncode(serial.slice(1)));
+  return ids;
+}
+async function acmeRenewalInfo(dir, certPem) {
+  if (!dir.renewalInfo) return null;
+  const base = dir.renewalInfo.replace(/\/+$/, "");
+  for (const id of ariCertIds(certPem)) {
+    const r = await fetch(base + "/" + id, { headers: { "User-Agent": "mixssl/0.1" } });
+    if (!r.ok) {
+      await r.text().catch(() => {
+      });
+      continue;
+    }
+    const w = (await r.json()).suggestedWindow;
+    const start = w && Date.parse(w.start) / 1e3, end = w && Date.parse(w.end) / 1e3;
+    if (Number.isFinite(start) && Number.isFinite(end)) return { start: Math.floor(start), end: Math.floor(end) };
+  }
+  return null;
 }
 
 function bytesToHex(buf) {
@@ -1528,14 +1615,14 @@ async function loadAcmeAccount(env, directoryName) {
   const a = await env.DATA.prepare("SELECT * FROM acme_accounts WHERE directory_name = ?").bind(directoryName).first();
   if (!a) throw new Error(`no ACME account registered for ${directoryName}`);
   const dir = acmeDirectoryByName(a.directory_name);
-  a.directory_url = dir.url;
   const privJwk = JSON.parse(await aesDecrypt(env, a.jwk_encrypted));
   const privateKey = await importEcPrivateKey(privJwk);
   const publicJwk = { kty: "EC", crv: privJwk.crv || "P-256", x: privJwk.x, y: privJwk.y };
-  let eab = null, saJson = null;
+  let eab = null, saJson = null, ownUrl = null;
   if (a.conf) {
     try {
       const conf = JSON.parse(await aesDecrypt(env, a.conf));
+      ownUrl = conf.directory_url || null;
       if (conf.eab_kid && conf.eab_hmac) eab = { kid: conf.eab_kid, hmac: conf.eab_hmac };
       if (conf.gcp_sa_json) saJson = conf.gcp_sa_json;
     } catch {
@@ -1549,15 +1636,21 @@ async function loadAcmeAccount(env, directoryName) {
     } catch {
     }
   }
+  const directoryUrl = dir.url || ownUrl;
+  if (!directoryUrl) throw new Error(`no ACME directory URL stored for ${directoryName}`);
   return {
     row: a,
-    directoryUrl: a.directory_url,
+    directoryUrl,
     kid: a.kid,
     contact,
     eab,
     saJson,
     account: { privateKey, publicJwk, kid: a.kid, nonce: null }
   };
+}
+async function directoryUrlFor(env, directoryName) {
+  const def = acmeDirectoryByName(directoryName);
+  return def.url || (await loadAcmeAccount(env, directoryName)).directoryUrl;
 }
 async function ensureAcmeKid(env, loaded, dir) {
   if (loaded.kid) return loaded.kid;
@@ -1761,6 +1854,22 @@ async function tickJob(env, jobId) {
     return { ok: false, error: msg };
   }
 }
+async function replacesIdFor(env, job, conf, dir, domains) {
+  if (!dir.renewalInfo) return void 0;
+  const c = await env.DATA.prepare(
+    `SELECT cert_pem, acme_directory_name, domains_json, expires_at, revoked_at
+       FROM certs WHERE conf_id = ? ORDER BY id DESC LIMIT 1`
+  ).bind(conf.id).first();
+  if (!c || c.revoked_at || c.expires_at <= now() || c.acme_directory_name !== job.acme_directory_name) return void 0;
+  let old = [];
+  try {
+    old = JSON.parse(c.domains_json || "[]");
+  } catch {
+  }
+  const norm = (a) => JSON.stringify([...a].map(String).sort());
+  if (norm(old) !== norm(domains)) return void 0;
+  return ariCertIds(c.cert_pem)[0];
+}
 async function advanceState(env, job, conf, stepData) {
   const domains = JSON.parse(conf.domains_json);
   const state = job.state;
@@ -1775,7 +1884,20 @@ async function advanceState(env, job, conf, stepData) {
     return { nextState: "new_order", stepData: { ...stepData }, log: `ACME account ready at ${loaded.row.directory_name || "CA"}` };
   }
   if (state === "new_order") {
-    const order = await acmeNewOrder(dir, loaded.account, domains);
+    let replaces;
+    try {
+      replaces = await replacesIdFor(env, job, conf, dir, domains);
+    } catch {
+      replaces = void 0;
+    }
+    let order;
+    try {
+      order = await acmeNewOrder(dir, loaded.account, domains, replaces);
+    } catch (e) {
+      if (!replaces) throw e;
+      console.warn("newOrder with replaces failed, retrying without:", (e && e.message || "").slice(0, 120));
+      order = await acmeNewOrder(dir, loaded.account, domains);
+    }
     return {
       nextState: "fetch_authzs",
       stepData: {
@@ -1791,9 +1913,13 @@ async function advanceState(env, job, conf, stepData) {
     const authzs = [];
     for (const authzUrl of stepData.authzUrls) {
       const a = await acmeFetchAuthz(dir, loaded.account, authzUrl);
-      const challenge = (a.challenges || []).find((c) => c.type === "dns-01");
-      if (!challenge) throw new Error(`no dns-01 challenge for ${a.identifier.value}`);
       const domain = (a.wildcard ? "*." : "") + a.identifier.value;
+      if (a.status === "valid") {
+        authzs.push({ url: authzUrl, domain, status: a.status });
+        continue;
+      }
+      const challenge = (a.challenges || []).find((c) => c.type === "dns-01");
+      if (!challenge) throw new Error(`no dns-01 challenge for ${domain} (status ${a.status}; is the domain validated at the CA?)`);
       const keyAuth = await keyAuthorization(challenge.token, loaded.account.publicJwk);
       const txtValue = await dnsChallengeTxtValue(keyAuth);
       authzs.push({
@@ -1806,7 +1932,8 @@ async function advanceState(env, job, conf, stepData) {
       });
     }
     return {
-      nextState: "set_txt",
+      // Nothing to prove → skip the DNS / propagation / validation states.
+      nextState: authzs.every((a) => a.status === "valid") ? "finalize" : "set_txt",
       stepData: { ...stepData, authzs },
       log: `authzs fetched: ${authzs.map((a) => a.domain).join(", ")}`
     };
@@ -2079,23 +2206,51 @@ function renewTriggerTs(expiresAt, policy) {
   }
   return null;
 }
+var ARI_LOOKUPS_PER_SCAN = 15;
 async function scanAndCreateRenewals(env) {
   const t = now();
   const rows = await env.DATA.prepare(
-    `SELECT c.id, c.conf_id, c.expires_at, s.auto_renew_policy, s.primary_acme_directory_name,
+    `SELECT s.id AS conf_id, c.expires_at, c.cert_pem, c.revoked_at, c.acme_directory_name AS cert_ca,
+            s.auto_renew_policy, s.primary_acme_directory_name,
             EXISTS (SELECT 1 FROM acme_accounts a WHERE a.directory_name = s.primary_acme_directory_name AND a.kid IS NOT NULL) AS has_account
-       FROM certs c JOIN cert_confs s ON s.id = c.conf_id
+       FROM cert_confs s
+       JOIN certs c ON c.id = (SELECT MAX(id) FROM certs WHERE conf_id = s.id)
       WHERE s.deleted_at IS NULL
+        AND s.auto_renew_policy != 'manual'
         AND NOT EXISTS (
-          SELECT 1 FROM jobs j WHERE j.conf_id = c.conf_id
+          SELECT 1 FROM jobs j WHERE j.conf_id = s.id
             AND j.state NOT IN ('done','failed')
-        )`
+        )
+      ORDER BY c.expires_at`
   ).all();
-  let created = 0;
+  let created = 0, ariLeft = ARI_LOOKUPS_PER_SCAN;
+  const dirs = /* @__PURE__ */ new Map();
   for (const c of rows.results || []) {
-    const trigger = renewTriggerTs(c.expires_at, c.auto_renew_policy);
-    if (trigger == null || trigger > t) continue;
     if (!c.has_account) continue;
+    let due = false;
+    const trigger = renewTriggerTs(c.expires_at, c.auto_renew_policy);
+    if (trigger != null && trigger <= t) due = true;
+    if (!due && trigger != null && !c.revoked_at && c.expires_at > t && ariLeft > 0) {
+      try {
+        if (!dirs.has(c.cert_ca)) {
+          ariLeft--;
+          dirs.set(c.cert_ca, await acmeFetchDirectory(await directoryUrlFor(env, c.cert_ca)));
+        }
+        const dir = dirs.get(c.cert_ca);
+        if (dir && dir.renewalInfo) {
+          ariLeft--;
+          const w = await acmeRenewalInfo(dir, c.cert_pem);
+          if (w && w.start <= t) {
+            due = true;
+            console.log(`renewal: CA advises renewing certificate ${c.conf_id} now (window ${new Date(w.start * 1e3).toISOString()} \u2013 ${new Date(w.end * 1e3).toISOString()})`);
+          }
+        }
+      } catch (e) {
+        dirs.set(c.cert_ca, null);
+        console.warn(`renewal: ARI check for certificate ${c.conf_id} failed:`, (e && e.message || String(e)).slice(0, 120));
+      }
+    }
+    if (!due) continue;
     await env.DATA.prepare(
       `INSERT INTO jobs (conf_id, acme_directory_name, acme_account_attempt_index, state, next_tick_at, created_at, updated_at)
        VALUES (?, ?, 0, 'new', ?, ?, ?)`
@@ -2103,6 +2258,20 @@ async function scanAndCreateRenewals(env) {
     created++;
   }
   return created;
+}
+var JOB_RETENTION_S = 30 * 86400;
+var PRUNE_BATCH = 8;
+async function pruneOldJobs(env) {
+  const cutoff = now() - JOB_RETENTION_S;
+  const oldest = (await env.DATA.prepare(
+    "SELECT id, state, updated_at FROM jobs ORDER BY id LIMIT ?"
+  ).bind(PRUNE_BATCH).all()).results || [];
+  const ids = oldest.filter((j) => (j.state === "done" || j.state === "failed") && j.updated_at < cutoff).map((j) => j.id);
+  if (!ids.length) return 0;
+  const marks = ids.map(() => "?").join(",");
+  await env.DATA.prepare(`DELETE FROM job_logs WHERE job_id IN (${marks})`).bind(...ids).run();
+  await env.DATA.prepare(`DELETE FROM jobs WHERE id IN (${marks})`).bind(...ids).run();
+  return ids.length;
 }
 var UPGRADE_PER_TICK = 3;
 async function upgradeLegacyKeyCerts(env) {
@@ -2117,8 +2286,8 @@ async function upgradeLegacyKeyCerts(env) {
               ORDER BY c.id DESC LIMIT 1) = 'ec256'
         AND EXISTS (SELECT 1 FROM acme_accounts a
                      WHERE a.directory_name = s.primary_acme_directory_name AND a.kid IS NOT NULL)
-        AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.conf_id = s.id
-                         AND (j.state NOT IN ('done','failed') OR j.created_at > ?))
+        AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.conf_id = s.id AND j.state NOT IN ('done','failed'))
+        AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.conf_id = s.id AND j.created_at > ?)
       ORDER BY s.id LIMIT ?`
   ).bind(t - 3600, UPGRADE_PER_TICK).all();
   let created = 0;
@@ -2135,7 +2304,6 @@ var p256Done = false;
 var p256LastSummary = "";
 async function runP256Upgrade(env) {
   if (p256Done) return;
-  if (Math.floor(now() / 60) % 5 !== 2) return;
   const mark = await env.DATA.prepare(`SELECT 1 AS x FROM meta WHERE k = 'p256_upgrade_done'`).first();
   if (mark) {
     p256Done = true;
@@ -4607,33 +4775,29 @@ async function apiIssueConf(env, confId) {
 }
 async function apiStatus(env) {
   const confs = (await env.DATA.prepare(
-    `SELECT s.*, s.primary_acme_directory_name AS primary_ca,
-            COALESCE(
-              (SELECT c.acme_directory_name FROM certs c
-                WHERE c.conf_id = s.id
-                ORDER BY c.id DESC LIMIT 1),
-              s.primary_acme_directory_name
-            ) AS effective_ca,
-            (SELECT c.key_type FROM certs c WHERE c.conf_id = s.id
-              ORDER BY c.id DESC LIMIT 1) AS effective_key_type,
-            (SELECT c.domains_json FROM certs c WHERE c.conf_id = s.id
-              ORDER BY c.id DESC LIMIT 1) AS effective_domains_json,
-            (SELECT COUNT(*) FROM certs WHERE conf_id = s.id) AS cert_count,
-            MAX(
-              s.created_at,
-              COALESCE(s.updated_at, 0),
-              COALESCE((SELECT MAX(issued_at)  FROM certs WHERE conf_id = s.id), 0),
-              COALESCE((SELECT MAX(revoked_at) FROM certs WHERE conf_id = s.id), 0)
-            ) AS last_op_at
+    `WITH agg AS (
+       SELECT conf_id, COUNT(*) AS n, MAX(id) AS last_id,
+              MAX(issued_at) AS issued, MAX(revoked_at) AS revoked
+         FROM certs GROUP BY conf_id
+     )
+     SELECT s.*, s.primary_acme_directory_name AS primary_ca,
+            COALESCE(l.acme_directory_name, s.primary_acme_directory_name) AS effective_ca,
+            l.key_type AS effective_key_type,
+            l.domains_json AS effective_domains_json,
+            COALESCE(a.n, 0) AS cert_count,
+            MAX(s.created_at, COALESCE(s.updated_at, 0),
+                COALESCE(a.issued, 0), COALESCE(a.revoked, 0)) AS last_op_at
        FROM cert_confs s
+       LEFT JOIN agg a ON a.conf_id = s.id
+       LEFT JOIN certs l ON l.id = a.last_id
       WHERE s.deleted_at IS NULL
-       ORDER BY last_op_at DESC, s.id DESC`
+      ORDER BY last_op_at DESC, s.id DESC`
   ).all()).results || [];
   const certs = (await env.DATA.prepare(
-    `SELECT id, conf_id, expires_at, issued_at, acme_directory_name, revoked_at
-       FROM certs
-      WHERE id IN (SELECT MAX(id) FROM certs GROUP BY conf_id)
-        AND conf_id IN (SELECT id FROM cert_confs WHERE deleted_at IS NULL)`
+    `SELECT c.id, c.conf_id, c.expires_at, c.issued_at, c.acme_directory_name, c.revoked_at
+       FROM cert_confs s
+       JOIN certs c ON c.id = (SELECT MAX(id) FROM certs WHERE conf_id = s.id)
+      WHERE s.deleted_at IS NULL`
   ).all()).results || [];
   const jobs = (await env.DATA.prepare(
     `SELECT * FROM jobs WHERE state NOT IN ('done','failed') ORDER BY updated_at DESC LIMIT 20`
@@ -4650,6 +4814,324 @@ async function apiJobLog(env, jobId) {
     "SELECT ts, level, message FROM job_logs WHERE job_id = ? ORDER BY id DESC LIMIT 200"
   ).bind(jobId).all()).results || [];
   return json({ job, logs });
+}
+
+var encoder = new TextEncoder();
+var HOST_SERVICES = {
+  appstream2: "appstream",
+  cloudhsmv2: "cloudhsm",
+  email: "ses",
+  marketplace: "aws-marketplace",
+  mobile: "AWSMobileHubService",
+  pinpoint: "mobiletargeting",
+  queue: "sqs",
+  "git-codecommit": "codecommit",
+  "mturk-requester-sandbox": "mturk-requester",
+  "personalize-runtime": "personalize"
+};
+var UNSIGNABLE_HEADERS = /* @__PURE__ */ new Set([
+  "authorization",
+  "content-type",
+  "content-length",
+  "user-agent",
+  "presigned-expires",
+  "expect",
+  "x-amzn-trace-id",
+  "range",
+  "connection"
+]);
+var AwsClient = class {
+  constructor({ accessKeyId, secretAccessKey, sessionToken, service, region, cache, retries, initRetryMs }) {
+    if (accessKeyId == null) throw new TypeError("accessKeyId is a required option");
+    if (secretAccessKey == null) throw new TypeError("secretAccessKey is a required option");
+    this.accessKeyId = accessKeyId;
+    this.secretAccessKey = secretAccessKey;
+    this.sessionToken = sessionToken;
+    this.service = service;
+    this.region = region;
+    this.cache = cache || /* @__PURE__ */ new Map();
+    this.retries = retries != null ? retries : 10;
+    this.initRetryMs = initRetryMs || 50;
+  }
+  async sign(input, init) {
+    if (input instanceof Request) {
+      const { method, url, headers, body } = input;
+      init = Object.assign({ method, url, headers }, init);
+      if (init.body == null && headers.has("Content-Type")) {
+        init.body = body != null && headers.has("X-Amz-Content-Sha256") ? body : await input.clone().arrayBuffer();
+      }
+      input = url;
+    }
+    const signer = new AwsV4Signer(Object.assign({ url: input.toString() }, init, this, init && init.aws));
+    const signed = Object.assign({}, init, await signer.sign());
+    delete signed.aws;
+    try {
+      return new Request(signed.url.toString(), signed);
+    } catch (e) {
+      if (e instanceof TypeError) {
+        return new Request(signed.url.toString(), Object.assign({ duplex: "half" }, signed));
+      }
+      throw e;
+    }
+  }
+  async fetch(input, init) {
+    for (let i = 0; i <= this.retries; i++) {
+      const fetched = fetch(await this.sign(input, init));
+      if (i === this.retries) {
+        return fetched;
+      }
+      const res = await fetched;
+      if (res.status < 500 && res.status !== 429) {
+        return res;
+      }
+      await new Promise((resolve) => setTimeout(resolve, Math.random() * this.initRetryMs * Math.pow(2, i)));
+    }
+    throw new Error("An unknown error occurred, ensure retries is not negative");
+  }
+};
+var AwsV4Signer = class {
+  constructor({ method, url, headers, body, accessKeyId, secretAccessKey, sessionToken, service, region, cache, datetime, signQuery, appendSessionToken, allHeaders, singleEncode }) {
+    if (url == null) throw new TypeError("url is a required option");
+    if (accessKeyId == null) throw new TypeError("accessKeyId is a required option");
+    if (secretAccessKey == null) throw new TypeError("secretAccessKey is a required option");
+    this.method = method || (body ? "POST" : "GET");
+    this.url = new URL(url);
+    this.headers = new Headers(headers || {});
+    this.body = body;
+    this.accessKeyId = accessKeyId;
+    this.secretAccessKey = secretAccessKey;
+    this.sessionToken = sessionToken;
+    let guessedService, guessedRegion;
+    if (!service || !region) {
+      [guessedService, guessedRegion] = guessServiceRegion(this.url, this.headers);
+    }
+    this.service = service || guessedService || "";
+    this.region = region || guessedRegion || "us-east-1";
+    this.cache = cache || /* @__PURE__ */ new Map();
+    this.datetime = datetime || (/* @__PURE__ */ new Date()).toISOString().replace(/[:-]|\.\d{3}/g, "");
+    this.signQuery = signQuery;
+    this.appendSessionToken = appendSessionToken || this.service === "iotdevicegateway";
+    this.headers.delete("Host");
+    if (this.service === "s3" && !this.signQuery && !this.headers.has("X-Amz-Content-Sha256")) {
+      this.headers.set("X-Amz-Content-Sha256", "UNSIGNED-PAYLOAD");
+    }
+    const params = this.signQuery ? this.url.searchParams : this.headers;
+    params.set("X-Amz-Date", this.datetime);
+    if (this.sessionToken && !this.appendSessionToken) {
+      params.set("X-Amz-Security-Token", this.sessionToken);
+    }
+    this.signableHeaders = ["host", ...this.headers.keys()].filter((header) => allHeaders || !UNSIGNABLE_HEADERS.has(header)).sort();
+    this.signedHeaders = this.signableHeaders.join(";");
+    this.canonicalHeaders = this.signableHeaders.map((header) => header + ":" + (header === "host" ? this.url.host : (this.headers.get(header) || "").replace(/\s+/g, " "))).join("\n");
+    this.credentialString = [this.datetime.slice(0, 8), this.region, this.service, "aws4_request"].join("/");
+    if (this.signQuery) {
+      if (this.service === "s3" && !params.has("X-Amz-Expires")) {
+        params.set("X-Amz-Expires", "86400");
+      }
+      params.set("X-Amz-Algorithm", "AWS4-HMAC-SHA256");
+      params.set("X-Amz-Credential", this.accessKeyId + "/" + this.credentialString);
+      params.set("X-Amz-SignedHeaders", this.signedHeaders);
+    }
+    if (this.service === "s3") {
+      try {
+        this.encodedPath = decodeURIComponent(this.url.pathname.replace(/\+/g, " "));
+      } catch (e) {
+        this.encodedPath = this.url.pathname;
+      }
+    } else {
+      this.encodedPath = this.url.pathname.replace(/\/+/g, "/");
+    }
+    if (!singleEncode) {
+      this.encodedPath = encodeURIComponent(this.encodedPath).replace(/%2F/g, "/");
+    }
+    this.encodedPath = encodeRfc3986(this.encodedPath);
+    const seenKeys = /* @__PURE__ */ new Set();
+    this.encodedSearch = [...this.url.searchParams].filter(([k]) => {
+      if (!k) return false;
+      if (this.service === "s3") {
+        if (seenKeys.has(k)) return false;
+        seenKeys.add(k);
+      }
+      return true;
+    }).map((pair) => pair.map((p) => encodeRfc3986(encodeURIComponent(p)))).sort(([k1, v1], [k2, v2]) => k1 < k2 ? -1 : k1 > k2 ? 1 : v1 < v2 ? -1 : v1 > v2 ? 1 : 0).map((pair) => pair.join("=")).join("&");
+  }
+  async sign() {
+    if (this.signQuery) {
+      this.url.searchParams.set("X-Amz-Signature", await this.signature());
+      if (this.sessionToken && this.appendSessionToken) {
+        this.url.searchParams.set("X-Amz-Security-Token", this.sessionToken);
+      }
+    } else {
+      this.headers.set("Authorization", await this.authHeader());
+    }
+    return {
+      method: this.method,
+      url: this.url,
+      headers: this.headers,
+      body: this.body
+    };
+  }
+  async authHeader() {
+    return [
+      "AWS4-HMAC-SHA256 Credential=" + this.accessKeyId + "/" + this.credentialString,
+      "SignedHeaders=" + this.signedHeaders,
+      "Signature=" + await this.signature()
+    ].join(", ");
+  }
+  async signature() {
+    const date = this.datetime.slice(0, 8);
+    const cacheKey = [this.secretAccessKey, date, this.region, this.service].join();
+    let kCredentials = this.cache.get(cacheKey);
+    if (!kCredentials) {
+      const kDate = await hmac2("AWS4" + this.secretAccessKey, date);
+      const kRegion = await hmac2(kDate, this.region);
+      const kService = await hmac2(kRegion, this.service);
+      kCredentials = await hmac2(kService, "aws4_request");
+      this.cache.set(cacheKey, kCredentials);
+    }
+    return buf2hex(await hmac2(kCredentials, await this.stringToSign()));
+  }
+  async stringToSign() {
+    return [
+      "AWS4-HMAC-SHA256",
+      this.datetime,
+      this.credentialString,
+      buf2hex(await hash(await this.canonicalString()))
+    ].join("\n");
+  }
+  async canonicalString() {
+    return [
+      this.method.toUpperCase(),
+      this.encodedPath,
+      this.encodedSearch,
+      this.canonicalHeaders + "\n",
+      this.signedHeaders,
+      await this.hexBodyHash()
+    ].join("\n");
+  }
+  async hexBodyHash() {
+    let hashHeader = this.headers.get("X-Amz-Content-Sha256") || (this.service === "s3" && this.signQuery ? "UNSIGNED-PAYLOAD" : null);
+    if (hashHeader == null) {
+      if (this.body && typeof this.body !== "string" && !("byteLength" in this.body)) {
+        throw new Error("body must be a string, ArrayBuffer or ArrayBufferView, unless you include the X-Amz-Content-Sha256 header");
+      }
+      hashHeader = buf2hex(await hash(this.body || ""));
+    }
+    return hashHeader;
+  }
+};
+async function hmac2(key, string) {
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw",
+    typeof key === "string" ? encoder.encode(key) : key,
+    { name: "HMAC", hash: { name: "SHA-256" } },
+    false,
+    ["sign"]
+  );
+  return crypto.subtle.sign("HMAC", cryptoKey, encoder.encode(string));
+}
+async function hash(content) {
+  return crypto.subtle.digest("SHA-256", typeof content === "string" ? encoder.encode(content) : content);
+}
+var HEX_CHARS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
+function buf2hex(arrayBuffer) {
+  const buffer2 = new Uint8Array(arrayBuffer);
+  let out = "";
+  for (let idx = 0; idx < buffer2.length; idx++) {
+    const n = buffer2[idx];
+    out += HEX_CHARS[n >>> 4 & 15];
+    out += HEX_CHARS[n & 15];
+  }
+  return out;
+}
+function encodeRfc3986(urlEncodedStr) {
+  return urlEncodedStr.replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+}
+function guessServiceRegion(url, headers) {
+  const { hostname, pathname } = url;
+  if (hostname.endsWith(".on.aws")) {
+    const match2 = hostname.match(/^[^.]{1,63}\.lambda-url\.([^.]{1,63})\.on\.aws$/);
+    return match2 != null ? ["lambda", match2[1] || ""] : ["", ""];
+  }
+  if (hostname.endsWith(".r2.cloudflarestorage.com")) {
+    return ["s3", "auto"];
+  }
+  if (hostname.endsWith(".backblazeb2.com")) {
+    const match2 = hostname.match(/^(?:[^.]{1,63}\.)?s3\.([^.]{1,63})\.backblazeb2\.com$/);
+    return match2 != null ? ["s3", match2[1] || ""] : ["", ""];
+  }
+  const match = hostname.replace("dualstack.", "").match(/([^.]{1,63})\.(?:([^.]{0,63})\.)?amazonaws\.com(?:\.cn)?$/);
+  let service = match && match[1] || "";
+  let region = match && match[2];
+  if (region === "us-gov") {
+    region = "us-gov-west-1";
+  } else if (region === "s3" || region === "s3-accelerate") {
+    region = "us-east-1";
+    service = "s3";
+  } else if (service === "iot") {
+    if (hostname.startsWith("iot.")) {
+      service = "execute-api";
+    } else if (hostname.startsWith("data.jobs.iot.")) {
+      service = "iot-jobs-data";
+    } else {
+      service = pathname === "/mqtt" ? "iotdevicegateway" : "iotdata";
+    }
+  } else if (service === "autoscaling") {
+    const targetPrefix = (headers.get("X-Amz-Target") || "").split(".")[0];
+    if (targetPrefix === "AnyScaleFrontendService") {
+      service = "application-autoscaling";
+    } else if (targetPrefix === "AnyScaleScalingPlannerFrontendService") {
+      service = "autoscaling-plans";
+    }
+  } else if (region == null && service.startsWith("s3-")) {
+    region = service.slice(3).replace(/^fips-|^external-1/, "");
+    service = "s3";
+  } else if (service.endsWith("-fips")) {
+    service = service.slice(0, -5);
+  } else if (region && /-\d$/.test(service) && !/-\d$/.test(region)) {
+    [service, region] = [region, service];
+  }
+  return [HOST_SERVICES[service] || service, region || ""];
+}
+
+var ENDPOINT_RE = /^https:\/\/acm-acme-enroll\.([a-z0-9-]+)\.api\.aws\/([A-Za-z0-9-]+)\//;
+async function awsValidatedDomains({ directoryUrl, keyId, secret }) {
+  const m = ENDPOINT_RE.exec(directoryUrl || "");
+  if (!m) throw new Error("not an AWS ACM directory URL");
+  const [, region, endpointId] = m;
+  const client = new AwsClient({ accessKeyId: keyId, secretAccessKey: secret, service: "acm", region });
+  const call = async (op, body) => {
+    const r = await client.fetch(`https://acm-acme.${region}.api.aws/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-amz-json-1.1", "X-Amz-Target": `CertificateManager.${op}` },
+      body: JSON.stringify(body)
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(`AWS ${op} failed ${r.status}: ${j.message || j.Message || j.__type || ""}`);
+    return j;
+  };
+  const listAll = async (op, key, params) => {
+    const out = [];
+    let NextToken;
+    do {
+      const j = await call(op, NextToken ? { ...params, NextToken } : params);
+      out.push(...j[key] || []);
+      NextToken = j.NextToken;
+    } while (NextToken);
+    return out;
+  };
+  const endpoint = (await listAll("ListAcmeEndpoints", "AcmeEndpoints", {})).find((e) => String(e.AcmeEndpointArn || "").endsWith("/" + endpointId) || String(e.EndpointUrl || "").includes("/" + endpointId));
+  if (!endpoint) throw new Error("AWS: this access key cannot see the ACME endpoint of the directory URL");
+  const rows = await listAll("ListAcmeDomainValidations", "AcmeDomainValidations", { AcmeEndpointArn: endpoint.AcmeEndpointArn });
+  return rows.filter((d) => d.Status === "VALID").map((d) => {
+    const scope = d.PrevalidationDetails?.DnsPrevalidation?.DomainScope || {};
+    return {
+      domain: String(d.DomainName || "").toLowerCase().replace(/\.$/, ""),
+      exact: scope.ExactDomain === "ENABLED",
+      subdomains: scope.Subdomains === "ENABLED",
+      wildcards: scope.Wildcards === "ENABLED"
+    };
+  });
 }
 
 function maskCredentials(type, obj) {
@@ -4847,8 +5329,21 @@ async function apiDeleteZone(env, zone) {
 }
 async function apiListAcmeDirectories(env) {
   const builtinCa = builtinCaName(env);
-  const rows = Object.entries(availableDirectories(env)).map(([name, d]) => ({ name, directory_url: d.url, eab_required: d.eab, builtin: name === builtinCa }));
+  const rows = Object.entries(availableDirectories(env)).map(([name, d]) => ({ name, directory_url: d.url, eab_required: d.eab, builtin: name === builtinCa, prevalidated: !!d.prevalidated, key_types: d.keyTypes || null }));
   return json(rows);
+}
+async function apiListCaDomains(env, caName) {
+  const def = availableDirectories(env)[caName];
+  if (!def || !def.prevalidated) return json({ domains: null });
+  const row = await env.DATA.prepare("SELECT conf FROM acme_accounts WHERE directory_name = ? AND kid IS NOT NULL").bind(caName).first();
+  if (!row || !row.conf) return json({ domains: null });
+  try {
+    const conf = JSON.parse(await aesDecrypt(env, row.conf));
+    if (!conf.aws_key_id) return json({ domains: null });
+    return json({ domains: await awsValidatedDomains({ directoryUrl: conf.directory_url, keyId: conf.aws_key_id, secret: conf.aws_secret }) });
+  } catch (e) {
+    return json({ error: e.message || String(e) }, 502);
+  }
 }
 async function apiListAcmeAccounts(env) {
   await ensureBuiltinCaAccount(env);
@@ -4871,10 +5366,30 @@ async function apiCreateAcmeAccount(env, body) {
   if (!body.directory_name || !availableDirectories(env)[body.directory_name]) {
     return json({ error: "directory_name required (must be a CA available in this deployment)" }, 400);
   }
+  const def = availableDirectories(env)[body.directory_name];
+  const ownUrl = def.url ? null : String(body.directory_url || "").trim();
+  if (!def.url && !def.urlPattern.test(ownUrl)) {
+    return json({ error: `invalid directory URL for ${body.directory_name}` }, 400);
+  }
+  const awsKey = def.prevalidated ? String(body.aws_key_id || "").trim() : "";
+  const awsSecret = def.prevalidated ? String(body.aws_secret || "").trim() : "";
+  if (!awsKey !== !awsSecret) return json({ error: "give both the AWS access key ID and secret, or neither" }, 400);
+  if (awsKey) {
+    try {
+      await awsValidatedDomains({ directoryUrl: ownUrl, keyId: awsKey, secret: awsSecret });
+    } catch (e) {
+      return json({ error: e.message || String(e) }, 400);
+    }
+  }
   const kp = await generateEcKeyPair();
   const jwkEnc = await aesEncrypt(env, JSON.stringify(kp.privateJwk));
   const saStr = body.gcp_sa_json ? typeof body.gcp_sa_json === "string" ? body.gcp_sa_json : JSON.stringify(body.gcp_sa_json) : null;
   const confObj = {};
+  if (ownUrl) confObj.directory_url = ownUrl;
+  if (awsKey) {
+    confObj.aws_key_id = awsKey;
+    confObj.aws_secret = awsSecret;
+  }
   if (body.eab_kid) confObj.eab_kid = body.eab_kid;
   if (body.eab_hmac) confObj.eab_hmac = body.eab_hmac;
   if (saStr) confObj.gcp_sa_json = saStr;
@@ -4935,9 +5450,17 @@ async function apiDeleteAcmeAccount(env, id) {
              AND id IN (SELECT MAX(id) FROM certs GROUP BY conf_id)
         )`
   ).bind(builtinCa, a.directory_name).run();
+  let kept = null;
+  if (!availableDirectories(env)[a.directory_name]?.url) {
+    try {
+      const url = await directoryUrlFor(env, a.directory_name);
+      kept = await aesEncrypt(env, JSON.stringify({ directory_url: url }));
+    } catch {
+    }
+  }
   await env.DATA.prepare(
-    `UPDATE acme_accounts SET kid = NULL, conf = NULL WHERE id = ?`
-  ).bind(id).run();
+    `UPDATE acme_accounts SET kid = NULL, conf = ? WHERE id = ?`
+  ).bind(kept, id).run();
   return json({ ok: true });
 }
 async function apiListCertConfs(env) {
@@ -4953,6 +5476,11 @@ async function apiListCertConfs(env) {
 }
 var VALID_RENEW_POLICIES = /* @__PURE__ */ new Set(["manual", "days:30", "days:15", "days:7", "days:3", "last_of_prev_month", "first_of_month", "sunday_of_week", "monday_of_week"]);
 var VALID_KEY_TYPES = /* @__PURE__ */ new Set(["ec384", "rsa2048", "rsa3072", "rsa4096"]);
+function keyTypeError(env, caName, keyType) {
+  const allowed = availableDirectories(env)[caName]?.keyTypes;
+  if (!allowed || allowed.includes(keyType)) return null;
+  return `${caName} supports only these key types: ${allowed.join(", ")}`;
+}
 async function apiCreateCertConf(env, body) {
   if (!body.domains || !body.primary_acme_directory_name) {
     return json({ error: "domains and CA are required" }, 400);
@@ -4966,6 +5494,8 @@ async function apiCreateCertConf(env, body) {
   const policy = VALID_RENEW_POLICIES.has(body.auto_renew_policy) ? body.auto_renew_policy : "manual";
   if (body.key_type != null && !VALID_KEY_TYPES.has(body.key_type)) return json({ error: "invalid key_type" }, 400);
   const keyType = body.key_type || "ec384";
+  const ktErr = keyTypeError(env, body.primary_acme_directory_name, keyType);
+  if (ktErr) return json({ error: ktErr }, 400);
   try {
     const r = await env.DATA.prepare(
       `INSERT INTO cert_confs (name, domains_json, primary_acme_directory_name, auto_renew_policy, key_type, created_at)
@@ -5033,8 +5563,16 @@ function normalizeAndValidateDomains(rawArr) {
 }
 async function apiUpdateCertConf(env, id, body) {
   if (!body || typeof body !== "object") return json({ error: "body required" }, 400);
-  const current = await env.DATA.prepare("SELECT id FROM cert_confs WHERE id = ? AND deleted_at IS NULL").bind(id).first();
+  const current = await env.DATA.prepare("SELECT id, key_type, primary_acme_directory_name FROM cert_confs WHERE id = ? AND deleted_at IS NULL").bind(id).first();
   if (!current) return json({ error: "not found" }, 404);
+  if ("primary_acme_directory_name" in body || "key_type" in body) {
+    const ktErr = keyTypeError(
+      env,
+      body.primary_acme_directory_name ?? current.primary_acme_directory_name,
+      body.key_type ?? current.key_type
+    );
+    if (ktErr) return json({ error: ktErr }, 400);
+  }
   const sets = [], params = [];
   if ("name" in body) {
     const name = String(body.name || "").trim();
@@ -5104,7 +5642,7 @@ async function apiPurge(env, scope) {
   } else if (scope === "all") {
     const tables = ["job_logs", "jobs", "certs", "cert_confs", "zones", "dns_accounts", "acme_accounts"];
     for (const t of tables) await env.DATA.prepare(`DROP TABLE IF EXISTS ${t}`).run();
-    await ensureSchema(env);
+    await ensureSchema(env, { force: true });
     await ensureBuiltinCaAccount(env);
   } else {
     return json({ error: "unknown scope" }, 400);
@@ -5137,7 +5675,7 @@ async function apiRevokeConf(env, confId) {
     if (!cert) return json({ error: "no active certificate to revoke" }, 404);
     const dirDef = availableDirectories(env)[cert.acme_directory_name];
     if (!dirDef) return json({ error: `unknown CA: ${cert.acme_directory_name}` }, 400);
-    const dir = await acmeFetchDirectory(dirDef.url);
+    const dir = await acmeFetchDirectory(await directoryUrlFor(env, cert.acme_directory_name));
     const keyPem = await aesDecrypt(env, cert.key_pem_encrypted);
     try {
       await acmeRevokeCertWithCertKey(dir, cert.cert_pem, keyPem, cert.key_type || "ec256");
@@ -5496,7 +6034,7 @@ function resolveBindings(rawEnv) {
   }
   return env;
 }
-async function runCron(env, cronStr) {
+async function runCron(env, cronStr, firedAt = Date.now()) {
   try {
     await ensureSchema(env);
     await ensureBuiltinCaAccount(env);
@@ -5521,7 +6059,13 @@ async function runCron(env, cronStr) {
   } catch (e) {
     console.error("cron: P-256 upgrade pass failed", e);
   }
-  if ((cronStr || "").startsWith("0 0 ") || new Date(t * 1e3).getUTCHours() === 0 && new Date(t * 1e3).getUTCMinutes() === 0) {
+  try {
+    await pruneOldJobs(env);
+  } catch (e) {
+    console.error("cron: job retention failed", e);
+  }
+  const fired = new Date(firedAt);
+  if ((cronStr || "").startsWith("0 0 ") || fired.getUTCHours() === 0 && fired.getUTCMinutes() === 0) {
     try {
       await scanAndCreateRenewals(env);
     } catch (e) {
@@ -5631,6 +6175,7 @@ var index_default = {
     if (method === "POST" && path === "/api/_admin/purge/accounts") return apiPurge(env, "accounts");
     if (method === "POST" && path === "/api/_admin/purge/all") return apiPurge(env, "all");
     if (method === "GET" && path === "/api/acme-directories") return apiListAcmeDirectories(env);
+    if (method === "GET" && path === "/api/ca-domains") return apiListCaDomains(env, url.searchParams.get("ca") || "");
     if (method === "GET" && path === "/api/acme-accounts") return apiListAcmeAccounts(env);
     if (method === "POST" && path === "/api/acme-accounts") return apiCreateAcmeAccount(env, await request.json());
     if ((m = path.match(/^\/api\/acme-accounts\/(\d+)$/)) && method === "DELETE") {
@@ -5658,7 +6203,7 @@ var index_default = {
     return new Response("Not Found", { status: 404 });
   },
   async scheduled(event, rawEnv, _ctx) {
-    await runCron(resolveBindings(rawEnv), event && event.cron || "");
+    await runCron(resolveBindings(rawEnv), event && event.cron || "", event && event.scheduledTime || Date.now());
   }
 };
 export {
