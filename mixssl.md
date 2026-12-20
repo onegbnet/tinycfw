@@ -9,7 +9,7 @@ On Cloudflare the built-in CA is **ZeroSSL**: Let's Encrypt can't be used there 
 - **Mix accounts and registrars in one cert** — the unique differentiator: a single certificate can cover zones managed by multiple accounts of the same DNS registrar (e.g. two Cloudflare accounts) *and* multiple registrars at once. Each zone's DNS-01 challenge is signed by the correct account automatically. Currently supported DNS registrars: **Cloudflare (international)** and **DNSPod.cn (mainland China)**.
 - **Multi-CA, chosen per config** — ZeroSSL (auto-bootstrapped built-in CA via EAB), Google Trust Services (GCP Service Account auto-mints EAB), and **Let's Encrypt** (zero-config, no EAB — the built-in CA when self-hosting). Each cert-config picks its primary CA and optional fallback chain. Let's Encrypt is **available only when self-hosting** — Cloudflare Workers can't reach it (the CF ↔ LE HTTP 525 issue), so on Cloudflare the built-in CA is ZeroSSL. **AWS Certificate Manager** is supported as well — see [Using AWS Certificate Manager](#using-aws-certificate-manager).
 - **20 languages, dark / light mode** — auto-detected from browser, with full RTL support; theme + language preferences persisted via cookie (works in 100% of browsers including Strict Tracking Prevention modes)
-- **Auto-renewal** — per-config policies: `days:N` before expiry, first-of-month, day-of-week, last-of-prev-month, or manual; also renews early when the CA advises it ([ACME Renewal Information, RFC 9773](https://www.rfc-editor.org/rfc/rfc9773) — ZeroSSL and Google Trust Services publish it; checked once a day), and marks renewal orders as replacing the old certificate
+- **Auto-renewal** — per-config policies: `days:N` before expiry, first-of-month, day-of-week, last-of-prev-month, or manual; also renews early when the CA advises it (**ARI**, ACME Renewal Information — see [Renewal advice from the CA](#renewal-advice-from-the-ca-ari))
 - **Four key types** — EC P-384, RSA 2048, RSA 3072, RSA 4096. ECDSA P-256 is no longer offered; on upgrade, existing P-256 configs switch to P-384, their certificates are reissued automatically, and CA accounts registered with a P-256 key are moved to P-384. The picker lists only what the chosen CA can issue (AWS Certificate Manager: P-384 and RSA 2048)
 - **Encryption at rest** — account JWKs and DNS registrar credentials AES-GCM-256 encrypted with your `MASTER` secret
 - **Robust revocation** — cert-key signing per RFC 8555 §7.6; works even after account rotation
@@ -32,6 +32,14 @@ On Cloudflare the built-in CA is **ZeroSSL**: Let's Encrypt can't be used there 
 
 4. Add a **Cron Trigger** of `*/30 * * * *` (every 30 minutes) — runs the job state machine and renewal scanner. Each run advances a pending job by one step, so an unattended issuance takes about 7 hours (the progress dialog in the UI drives it much faster). Shorter intervals work too; keep a run at minute 0 of 00:00 UTC for the daily renewal scan
 5. Deploy
+
+## Renewal advice from the CA (ARI)
+
+A CA that supports ACME Renewal Information ([ARI, RFC 9773](https://www.rfc-editor.org/rfc/rfc9773)) can tell clients when a certificate should be renewed — for example earlier than usual because of a revocation event or a problem on the CA's side. MixSSL uses this automatically; there is nothing to configure:
+
+- **Early renewal.** Once a day, in the daily renewal scan, MixSSL asks the issuing CA for its suggested renewal window for every certificate that has auto-renewal switched on. If the window has already started, a renewal is queued even though your renewal policy has not triggered yet. ARI can only make a renewal **earlier**, never later than your policy, and certificates set to *manual* are left alone. At most 15 certificates are checked per scan, soonest-to-expire first.
+- **Marked as a renewal.** A renewal order tells the CA which certificate it replaces (the ARI `replaces` field) — when that certificate came from the same CA, covers exactly the same names, and is neither revoked nor expired. If the CA rejects the field, the order is simply retried without it.
+- **Who supports it.** ZeroSSL, Google Trust Services and Let's Encrypt (self-hosted) publish ARI. AWS Certificate Manager does not, so its certificates are renewed by your policy alone.
 
 ## Using AWS Certificate Manager
 
@@ -115,7 +123,7 @@ Everything else — mixing DNS accounts/registrars and CAs in one certificate, a
 - **一证多账号、多管理机构混合** — 产品的核心差异化：一张证书可以同时覆盖同一个 DNS 管理机构下多个账号的 zone（例如两个 Cloudflare 账号），也可以同时覆盖多个管理机构。每个 zone 的 DNS-01 challenge 会自动用对应的账号去签。当前支持的 DNS 管理机构：**Cloudflare（国际）** 与 **DNSPod.cn（中国大陆）**。
 - **多 CA，按配置选择** — ZeroSSL（通过 EAB 自动引导的内置 CA）、Google Trust Services（GCP Service Account 自动铸造 EAB）、以及 **Let's Encrypt**（零配置、无需 EAB —— 自托管时的内置 CA）。每个证书配置单独选定主 CA 与可选的回退链。Let's Encrypt **仅在自托管时可用** —— Cloudflare Workers 连不到它（CF ↔ LE 的 HTTP 525 问题），所以在 Cloudflare 上内置 CA是 ZeroSSL。也支持 **AWS Certificate Manager**，见[使用 AWS Certificate Manager](#使用-aws-certificate-manager)。
 - **20 种语言 + 亮色/暗色模式** — 根据浏览器自动匹配语言，完整 RTL 支持；主题与语言偏好通过 cookie 持久化（在严格跟踪防护模式的浏览器下也工作）
-- **自动续签** — 每个配置可独立策略：到期前 N 天、每月 1 日、到期周的指定星期、到期前一月末日，或手动；CA 通过 [ACME 续期信息（RFC 9773）](https://www.rfc-editor.org/rfc/rfc9773)建议提前换证时也会提前续签（ZeroSSL、Google Trust Services 提供，每天检查一次），续签订单会标明替换的旧证书
+- **自动续签** — 每个配置可独立策略：到期前 N 天、每月 1 日、到期周的指定星期、到期前一月末日，或手动；CA 通过 **ARI**（ACME 续期信息）建议提前换证时也会提前续签，见[CA 的续期建议](#ca-的续期建议ari)
 - **四种密钥类型** — EC P-384、RSA 2048、RSA 3072、RSA 4096。不再提供 ECDSA P-256；升级后，原为 P-256 的配置会切换为 P-384，其证书自动重签，以 P-256 密钥注册的 CA 账号也会换成 P-384。下拉框只列出所选 CA 能签发的类型（AWS Certificate Manager：P-384 和 RSA 2048）
 - **静态加密** — 账号 JWK 和 DNS 管理机构凭证用 `MASTER` 密钥做 AES-GCM-256 加密
 - **稳健吊销** — 按 RFC 8555 §7.6 用证书私钥签名，账号轮换后仍可吊销历史证书
@@ -138,6 +146,14 @@ Everything else — mixing DNS accounts/registrars and CAs in one certificate, a
 
 4. 添加 **Cron Trigger** `*/30 * * * *`（每 30 分钟一次）—— 驱动任务状态机和续签扫描。每次运行把未完成的任务推进一步，所以无人值守签发一张约需 7 小时（界面里的进度窗口会快得多）。间隔更短也可以；须保证 UTC 00:00 整点有一次运行，用于每日续签扫描
 5. 部署
+
+## CA 的续期建议（ARI）
+
+支持 ACME 续期信息（[ARI，RFC 9773](https://www.rfc-editor.org/rfc/rfc9773)）的 CA 可以告诉客户端证书该在什么时候续期 —— 例如因为证书被吊销或 CA 一侧出了问题而需要比平时更早换证。MixSSL 会自动使用，无需任何配置：
+
+- **提前续签。** 每天的续签扫描中，MixSSL 会对每张开启了自动续签的证书，向签发它的 CA 询问建议的续期时间窗口。窗口已经开始的，即使你设定的续签策略还没到时间，也会排上续签。ARI 只会让续签**更早**，不会比你的策略更晚；设为*手动*的证书不受影响。每次扫描最多检查 15 张，先查最先到期的。
+- **标明是续签。** 续签订单会告诉 CA 它替换的是哪张证书（ARI 的 `replaces` 字段）—— 前提是旧证书由同一家 CA 签发、域名完全相同、且既没吊销也没过期。CA 拒绝该字段时，订单会自动去掉它重试。
+- **哪些 CA 支持。** ZeroSSL、Google Trust Services 和 Let's Encrypt（自托管时）提供 ARI；AWS Certificate Manager 不提供，所以它的证书只按你的策略续签。
 
 ## 使用 AWS Certificate Manager
 
@@ -221,7 +237,7 @@ docker compose up -d
 - **一證多帳號、多管理機構混合** — 產品的核心差異化：一張憑證可同時涵蓋同一家 DNS 管理機構下多個帳號的 zone（例如兩個 Cloudflare 帳號），也可同時涵蓋多家管理機構。每個 zone 的 DNS-01 challenge 會自動用對應帳號簽署。目前支援的 DNS 管理機構：**Cloudflare（國際）** 與 **DNSPod.cn（中國大陸）**。
 - **多 CA，依設定選擇** — ZeroSSL（透過 EAB 自動引導的內建 CA）、Google Trust Services（GCP Service Account 自動鑄造 EAB）、以及 **Let's Encrypt**（零配置、無需 EAB —— 自我託管時的內建 CA）。每個憑證設定單獨選定主 CA 與可選的回退鏈。Let's Encrypt **僅在自我託管時可用** —— Cloudflare Workers 連不到它（CF ↔ LE 的 HTTP 525 問題），所以在 Cloudflare 上內建 CA 是 ZeroSSL。也支援 **AWS Certificate Manager**，見[使用 AWS Certificate Manager](#使用-aws-certificate-manager)。
 - **20 種語言 + 亮色/暗色模式** — 根據瀏覽器自動匹配語言，完整 RTL 支援；主題與語言偏好透過 cookie 持久化（在嚴格追蹤防護模式的瀏覽器下也工作）
-- **自動續簽** — 每個設定可獨立策略：到期前 N 天、每月 1 日、到期週的指定星期、到期前一月末日，或手動；CA 透過 [ACME 續期資訊（RFC 9773）](https://www.rfc-editor.org/rfc/rfc9773)建議提前換證時也會提前續簽（ZeroSSL、Google Trust Services 提供，每天檢查一次），續簽訂單會標明取代的舊憑證
+- **自動續簽** — 每個設定可獨立策略：到期前 N 天、每月 1 日、到期週的指定星期、到期前一月末日，或手動；CA 透過 **ARI**（ACME 續期資訊）建議提前換證時也會提前續簽，見[CA 的續期建議](#ca-的續期建議ari)
 - **四種金鑰類型** — EC P-384、RSA 2048、RSA 3072、RSA 4096。不再提供 ECDSA P-256；升級後，原為 P-256 的設定會切換為 P-384，其憑證自動重簽，以 P-256 金鑰註冊的 CA 帳號也會換成 P-384。下拉選單只列出所選 CA 能簽發的類型（AWS Certificate Manager：P-384 和 RSA 2048）
 - **靜態加密** — 帳號 JWK 和 DNS 管理機構憑據用 `MASTER` 金鑰做 AES-GCM-256 加密
 - **穩健吊銷** — 依 RFC 8555 §7.6 以憑證私鑰簽名，帳號輪換後仍可吊銷歷史憑證
@@ -244,6 +260,14 @@ docker compose up -d
 
 4. 新增 **Cron Trigger** `*/30 * * * *`（每 30 分鐘一次）—— 驅動任務狀態機和續簽掃描。每次執行把未完成的任務推進一步，所以無人值守簽發一張約需 7 小時（介面裡的進度視窗會快得多）。間隔更短也可以；須保證 UTC 00:00 整點有一次執行，用於每日續簽掃描
 5. 部署
+
+## CA 的續期建議（ARI）
+
+支援 ACME 續期資訊（[ARI，RFC 9773](https://www.rfc-editor.org/rfc/rfc9773)）的 CA 可以告訴用戶端憑證該在什麼時候續期 —— 例如因為憑證被撤銷或 CA 一側出了問題而需要比平時更早換證。MixSSL 會自動使用，無需任何設定：
+
+- **提前續簽。** 每天的續簽掃描中，MixSSL 會對每張開啟了自動續簽的憑證，向簽發它的 CA 詢問建議的續期時間窗口。窗口已經開始的，即使你設定的續簽策略還沒到時間，也會排上續簽。ARI 只會讓續簽**更早**，不會比你的策略更晚；設為*手動*的憑證不受影響。每次掃描最多檢查 15 張，先查最先到期的。
+- **標明是續簽。** 續簽訂單會告訴 CA 它取代的是哪張憑證（ARI 的 `replaces` 欄位）—— 前提是舊憑證由同一家 CA 簽發、網域完全相同、且既沒撤銷也沒過期。CA 拒絕該欄位時，訂單會自動去掉它重試。
+- **哪些 CA 支援。** ZeroSSL、Google Trust Services 和 Let's Encrypt（自我託管時）提供 ARI；AWS Certificate Manager 不提供，所以它的憑證只按你的策略續簽。
 
 ## 使用 AWS Certificate Manager
 
