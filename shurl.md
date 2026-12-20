@@ -1,6 +1,6 @@
 # Shurl
 
-A single-file, zero-dependency Cloudflare Worker URL shortener. One JS file, one KV namespace — deploy in under a minute.
+A single-file, zero-dependency Cloudflare Worker URL shortener and file-sharing service. One JS file, one KV namespace (plus an optional R2 bucket for large files) — deploy in under a minute. Also runs self-hosted with Docker.
 
 ## Why Shurl?
 
@@ -19,7 +19,7 @@ Most URL shorteners force you to sign up before you can create a link, or give y
 - **Create without signup** — open the page, paste a URL, get a short link. No email, no OAuth, no third-party trackers. (First-party functional cookies handle theme / language / unlock tokens / per-visit dedup — see the API doc for the full list.)
 - **One-time modification password** — shown once at creation. Save it and you can view, edit, or delete your link anytime — you own your link without needing an account
 - **Markdown landing-page editor** — toolbar (bold / italic / lists / code / quote / hr / link) + live preview to craft a branded landing page with custom title, button text, dark/light background, and centered layout
-- **File uploads up to 128 MiB per slug** — drag-and-drop one or more files; the browser chunks them client-side and streams them to KV in 10 MiB pieces, with resumable per-chunk retries
+- **File sharing, from small files to very large ones** — drag-and-drop one or more files; the browser uploads each file through the Worker (never directly to the storage backend) in 25 MiB parts, retrying a failed part automatically. A progress dialog with a spinner and a **Cancel upload** button stays up while uploading; when it finishes, **Copy link & password** puts the new link and its modification password on your clipboard. How much you can share depends on where the files are stored: with an **R2 bucket** (Cloudflare) or an **S3-compatible store such as MinIO** (self-hosted) there is no fixed per-slug limit; with **KV only** a slug holds up to 128 MiB (about 125 MiB per file). Self-hosted, the upload form shows the free disk space and refuses uploads that cannot fit; on Cloudflare it shows a note that very large uploads may exceed your plan's free storage tier
 - **Three orthogonal restriction axes** — every link can layer any of (a) **validity duration** (`ttl`, 60s to 12 months, absolute expiry — modify doesn't slide the window), (b) **visit count limit** (`maxHits`, self-destruct after N visits — `maxHits: 1` is the classic "one-time link"), and (c) **access password** (`access`, server-side gate before any content). UI groups them under a "Restriction options" panel; pick any combination. Visit counting uses "page-open" semantics with 15-minute per-visitor cookie dedup; failed password attempts don't drain the quota
 - **Rate-limited, not blocked** — a passive fingerprint (IP + UA + TLS, no client storage) enforces a fair daily quota (`LIMIT`, default 10) instead of requiring login
 
@@ -29,7 +29,7 @@ Most URL shorteners force you to sign up before you can create a link, or give y
 - **Flexible auth** — per-link password via `X-Password`, or global admin password via `X-Admin` / `Bearer`; private deploys can skip authentication entirely
 - **Custom or random slugs** — pick your own (3–10 chars) or let the system generate one
 - **Per-link TTL** — set expiration on any link independently
-- **Chunked file upload API** — three-phase reserve / chunk / commit protocol over the same KV; supports atomic modify (add / remove files, rotate password) without breaking concurrent downloads
+- **Multipart file upload API** — reserve / upload / commit protocol (one object per file, uploaded in parts); supports atomic modify (add / remove files, rotate password) without breaking concurrent downloads
 - **All page options via API** — redirect mode, countdown, title, Markdown body, button text, access password, dark background — everything the web UI can do
 
 ### For administrators (with admin password)
@@ -38,7 +38,7 @@ Most URL shorteners force you to sign up before you can create a link, or give y
 - **Lock screen** — optional `LOCK` secret puts a password gate on the web UI while leaving the API fully operational
 - **Anti-enumeration** — no 404 responses anywhere; unknown slugs redirect silently to home or a configurable `DEFAULT` URL; all write failures return 403
 - **Loop prevention** — target URLs pointing to this service or common shorteners (bit.ly, tinyurl.com, t.co, etc.) are rejected at both frontend and API level
-- **Zero infrastructure** — no database, no Redis, no Docker; one JS file + one KV namespace, deployed on Cloudflare's edge in 300+ cities
+- **Minimal infrastructure** — on Cloudflare: one JS file + one KV namespace (add an R2 bucket for large files), deployed on Cloudflare's edge in 300+ cities. Prefer your own machine? Run the same worker with Docker — see [Self-hosting (Docker)](#self-hosting-docker)
 
 ## Routes
 
@@ -51,8 +51,11 @@ Most URL shorteners force you to sign up before you can create a link, or give y
 | `POST`   | `/`                           | Create with random slug                                                     |
 | `POST`   | `/:slug`                      | Create with custom slug, or verify + query existing slug                    |
 | `POST`   | `/_u/reserve`                 | Start a file upload session (create new file slug, or modify existing)      |
-| `PUT`    | `/_u/chunk/:slug?c=<idx>`     | Upload one chunk (raw bytes) of an active upload session                    |
+| `PUT`    | `/_u/put/:slug?f=<id>`        | Upload a whole small file (one part) in a single request                    |
+| `PUT`    | `/_u/part/:slug?f=<id>&n=<part>` | Upload one part (raw bytes) of a multi-part file                         |
 | `POST`   | `/_u/commit/:slug`            | Finalize an active upload session                                           |
+| `GET`    | `/_u/space`                   | Used by the web UI: free / total storage when self-hosted (`{ "mode": "none" }` on Cloudflare) |
+| `POST`   | `/_cron`                      | Self-hosted only: token-gated trigger for the background file cleanup (see [Self-hosting](#self-hosting-docker)); `404` on Cloudflare |
 | `POST`   | `/_a/:slug`                   | Submit `access`; on success: set unlock cookie + 303 to `/:slug` (regardless of slug kind — URL or file). The subsequent `GET /:slug` dispatches per `redirectMode` |
 | `POST`   | `/_admin/auth`                | Browser-only: exchange admin password for HttpOnly `shul_admin` cookie           |
 | `POST`   | `/_admin/logout`              | Browser-only: clear `shul_admin` cookie                                     |
@@ -98,7 +101,8 @@ Anything you set on these fields for a multi-file slug is dropped (no warning �
 
 1. Create a Cloudflare Worker and paste the contents of `shurl.js`
 2. Bind a **KV namespace** named `DATA`
-3. (Optional) Set **environment variables**:
+3. (Optional, for file sharing beyond 128 MiB) Bind an **R2 bucket** named `BOS`. Without it, files are stored in KV (128 MiB per slug); with it, files go to R2 with no fixed per-slug limit. If you bind R2, also add a **Cron Trigger** (for example `0 3 * * *`, daily) — it deletes the stored files of expired or deleted links (see [File uploads](#file-uploads))
+4. (Optional) Set **environment variables**:
 
    | Variable  | Type   | Description                                                                               |
    |-----------|--------|-------------------------------------------------------------------------------------------|
@@ -109,7 +113,43 @@ Anything you set on these fields for a multi-file slug is dropped (no warning �
    | `LOCK`    | Secret | Front-end lock screen password (3–64 printable chars, no spaces); does not affect API; omit for open access         |
    | `LIMIT`   | Text   | Public rate limit per 24 hours (default: 10, create + modify combined)                       |
 
-4. Click the **Deploy** button in the Worker dashboard to complete deployment
+5. Click the **Deploy** button in the Worker dashboard to complete deployment
+
+## Self-hosting (Docker)
+
+Shurl also runs outside Cloudflare, using the same worker bundle on [workerd](https://github.com/cloudflare/workerd) (the open-source core of Cloudflare Workers). Cloudflare's managed pieces are replaced by services you run: **KV → [Redis](https://redis.io)** (short links and file records), **R2 → [MinIO](https://min.io)** (file contents; any S3-compatible store works), and the **cron trigger → a small ticker container** that calls a token-gated `POST /_cron` endpoint (independent workerd has no managed cron). The browser still loads the UI assets from the public CDN, exactly as on Cloudflare.
+
+The published image is `ghcr.io/onegbnet/shurl:latest`. A ready-to-run Docker Compose file and an environment template ship alongside this doc as **`shurl.yaml`** and **`shurl.env`**. Save `shurl.yaml` as `compose.yaml`, copy `shurl.env` to `.env`, set `ADMIN` and `CRON`, then:
+
+```sh
+docker compose up -d
+# open http://localhost:8080
+```
+
+Workerd serves plain HTTP on port 8080 — put a TLS-terminating reverse proxy in front for production.
+
+Container environment variables:
+
+| Variable  | Description                                                                                         |
+|-----------|-----------------------------------------------------------------------------------------------------|
+| `DATA`    | Redis URL for short links and file records (the bundled `redis` service: `redis://redis:6379`; with a password: `redis://:password@host:6379`). On Cloudflare this is the KV binding instead. |
+| `PREFIX`  | Optional Redis key prefix, for a shared Redis.                                                      |
+| `BOS`     | S3 URL of the file store: `http(s)://<accessKey>:<secretKey>@<host>:<port>/<bucket>` (optional `?region=`). Default points at the bundled MinIO. Short links work without it; **file sharing needs it**. To use Cloudflare R2 instead of MinIO, set it to R2's S3 endpoint with an R2 access key (https) and drop the `minio` service. On Cloudflare this is the R2 binding instead. |
+| `ADMIN`   | Admin password(s) — same as on Cloudflare.                                                          |
+| `CRON`    | Bearer token for `POST /_cron`. Set any random string (for example `openssl rand -hex 16`) — if empty, the cleanup never runs and the files of expired links stay in storage. |
+| `LIMIT`   | Public rate limit per 24 hours; the bundled compose file sets `100`.                                |
+| `BASE`, `DEFAULT`, `TTL` | Same as on Cloudflare.                                                      |
+
+The bundled compose file also reads these (set them in `.env`): `PORT` (host port, default `8080`), `DATA_DIR` (where data is kept on the host, default `./data`), and `MINIO_USER` / `MINIO_PASS` / `BUCKET` (the bundled MinIO's credentials and bucket name — if you change any of them, update `BOS` to match). The container configuration does not pass `LOCK` through.
+
+How it behaves:
+
+- **Persistence** — Redis keeps its data in `${DATA_DIR}/redis` and MinIO in `${DATA_DIR}/minio` on the host (created automatically, no `chown` needed); back up by copying that folder. Redis runs with `--maxmemory-policy noeviction`, which must stay: the cleanup treats a missing link record as "this link is gone" and deletes its files, so a record evicted by Redis would take a live link's files with it.
+- **Bucket** — the bundled MinIO creates its own bucket on startup, and the `shurl` service waits until it exists. The worker never creates buckets (the same as with an R2 bucket on Cloudflare), so a bucket you provide yourself must already exist.
+- **Cleanup** — the bundled `cron` service calls `POST /_cron` every 5 minutes. Each run checks the stored files and deletes those whose link no longer exists (expired, deleted, or used up). A file is deleted only after confirming its link record is gone.
+- **Free space** — with the bundled MinIO the upload form shows the available disk space, and an upload that would not fit is rejected before any data is sent (`STORAGE_FULL`).
+
+Everything else — short links, landing pages, passwords, expiry, the API — works identically to the Cloudflare deployment.
 
 ## API
 
@@ -156,25 +196,25 @@ File-upload-specific errors (see [File uploads](#file-uploads)):
 
 | Error Code             | Status | Description                                                              |
 |------------------------|--------|--------------------------------------------------------------------------|
-| `NO_FILES`             | 400    | Reserve (create flow) called with empty `files`                          |
-| `INVALID_FILES`        | 400    | `files` is not an array                                                  |
-| `INVALID_FILE`         | 400    | A `files[]` entry has an empty name or non-finite size                   |
-| `TOTAL_TOO_BIG`        | 400    | Aggregate size across kept + new files exceeds the per-slug limit        |
+| `NO_FILES`             | 400    | Reserve (create flow) called with no `files` (missing, empty, or not an array) |
+| `FILE_NAME_REQUIRED`   | 400    | A `files[]` entry has an empty name                                      |
+| `FILE_SIZE_INVALID`    | 400    | A `files[]` entry has a missing, negative or non-numeric size            |
+| `FILE_TOO_BIG`         | 400    | One file exceeds the per-file limit of the storage backend; response includes `name` |
+| `TOTAL_TOO_BIG`        | 400    | Aggregate size across kept + new files exceeds the per-slug limit (KV-only storage); response includes `max` |
+| `STORAGE_FULL`         | 507    | Self-hosted: not enough free disk space for the upload; response includes `available` and `needed` (bytes) |
 | `MODIFY_REMOVES_ALL`   | 400    | Modify session would leave the slug with zero files                      |
-| `UNKNOWN_FILE_ID`      | 400    | `removedFileIds[]` references an `id` that doesn't exist on the slug     |
+| `UNKNOWN_FILE_ID`      | 400    | `removedFileIds[]` (reserve) or `f` (put / part) references a file `id` that doesn't exist |
 | `SLUG_IN_USE`          | 409    | Slug has a pending create-flow reservation; retry after expiry           |
 | `UPLOAD_IN_PROGRESS`   | 409    | An upload session is live; wait for commit or expiry before mutating     |
-| `UPLOAD_TOKEN_INVALID` | 403    | `X-Upload` missing or doesn't match the active session             |
+| `UPLOAD_TOKEN_INVALID` | 403    | `X-Upload` missing or doesn't match the active session                   |
 | `INVALID_SLUG`         | 400    | Slug doesn't match the `[a-zA-Z0-9]{3,10}` pattern                       |
-| `INVALID_CHUNK_INDEX`  | 400    | `c` query is missing or non-numeric                                      |
-| `CHUNK_OUT_OF_RANGE`   | 400    | Chunk index falls outside the planned `[firstChunk..lastChunk]` for the session |
-| `CHUNK_SIZE_MISMATCH`  | 400    | Chunk body length doesn't match `chunks[idx].expectedSize`               |
-| `CHUNK_SIZE_INVALID`   | 400    | Chunk body length not in `1..chunkSize`                                  |
-| `CHUNK_BODY_INVALID`   | 400    | Chunk body unreadable or unknown length                                  |
-| `NO_PENDING_SESSION`   | 400    | Slug has no active upload session                                        |
+| `INVALID_PART`         | 400    | `f` (or `n`, for a part) is missing, non-numeric, or `n` is below 1      |
+| `NOT_SINGLE_FILE`      | 400    | `PUT /_u/put` used on a file that needs multiple parts — use `/_u/part`  |
+| `NOT_MULTIPART_FILE`   | 400    | `PUT /_u/part` used on a one-part file — use `/_u/put`                   |
+| `PART_OUT_OF_RANGE`    | 400    | `n` is greater than the file's `partCount`                               |
 | `NOT_FILE_SLUG`        | 400    | Operation only valid on `type:"files"` slugs                             |
-| `COMMIT_INCOMPLETE`    | 400    | Some chunks missing at commit; response includes `missing: [idx, ...]`   |
-| `NOT_FOUND`            | 404    | Slug doesn't exist (chunk / commit endpoints — they don't hide enumeration like the URL endpoints do, since `INVALID_SLUG` already gates the format) |
+| `COMMIT_INCOMPLETE`    | 400    | A multi-part file is missing parts at commit; response includes `id`, `expected` and `got` |
+| `NOT_FOUND`            | 404    | Slug doesn't exist (put / part / commit endpoints — they don't hide enumeration like the URL endpoints do, since `INVALID_SLUG` already gates the format) |
 
 Note: write endpoints on `/:slug` never return 404 — all failures use 403 `VERIFY_FAILED` to prevent slug enumeration. The `/_u/...` endpoints do return 404 once you've already proven you know a valid slug shape, so enumeration via them is no easier than via redirect probes.
 
@@ -378,29 +418,33 @@ The following operations are exclusive to holders of the admin password (`X-Admi
 
 ### File uploads
 
-A slug can hold either a redirect URL **or** one or more files (mutually exclusive — set at create time and not interchangeable). File slugs go through a 3-phase chunked upload protocol so a single Worker request never has to carry more than one chunk.
+A slug can hold either a redirect URL **or** one or more files (mutually exclusive — set at create time and not interchangeable). Each file is stored as its own object and uploaded through the Worker in parts, so a single Worker request never has to carry more than one part.
 
-**Hard limits** (compiled into the Worker; not env-tunable):
+**Storage backend.** Files go to the first of these that is available: an **R2 bucket** bound as `BOS` (Cloudflare), an **S3-compatible store** given as a URL in `BOS` (self-hosted: MinIO, or R2 via its S3 API), or — if neither is configured — **KV** as a fallback. Short-link data always stays in KV (Cloudflare) / Redis (self-hosted).
 
-- **Chunk size:** 10 MiB — every chunk except possibly the last is exactly this size
-- **Total per slug:** 128 MiB across all files (kept + newly added, on both create and modify)
+**Limits:**
+
+- **Part size:** 25 MiB — the `partSize` returned by reserve. Every part except the last of a file is exactly this size; a file of 25 MiB or less is a single part
+- **Per file / per slug:** with R2 or an S3-compatible store there is no fixed per-slug limit (the practical ceiling per file is the S3 multipart limit of 10,000 parts, about 244 GiB); self-hosted with MinIO, a new upload must also fit in the free disk space (`STORAGE_FULL`). With the KV fallback a slug holds at most **128 MiB** in total and a single file at most about **125 MiB** (`TOTAL_TOO_BIG` / `FILE_TOO_BIG`)
 - **File name:** ≤ 255 chars
 - **MIME type:** ≤ 128 chars
 
-**Chunk addressing.** The server treats all files in a session as one continuous byte stream: file `i` starts at `offset[i]` and runs for `size[i]` bytes; chunks slice that stream at 10 MiB boundaries starting from `pendingSession.sessionStart`. The client gets the exact plan back from `POST /_u/reserve` as the `chunks` array — just upload each entry with its `expectedSize`.
-
 **Lifecycle.**
 
-1. `POST /_u/reserve` — server allocates the slug + an `uploadToken`, validates file metadata, returns the chunk plan. Create flow gets a fresh slug; modify flow targets an existing file slug with the right `X-Password`.
-2. `PUT /_u/chunk/:slug?c=<idx>` — upload each chunk (any order, retries safe — last write wins).
-3. `POST /_u/commit/:slug` — server checks all chunks landed, then folds the new file list, metadata, and (optional) regenerated slug password into the canonical entry atomically. Until commit lands, downloads see the pre-modification state.
+1. `POST /_u/reserve` — server allocates the slug + an `uploadToken`, validates file metadata, and returns a plan: `partSize`, plus for each file its `id` and `partCount`. Create flow gets a fresh slug; modify flow targets an existing file slug with the right `X-Password`.
+2. Upload each file's bytes, in any order, with `X-Upload: <uploadToken>`:
+   - a file with `partCount` 1 (any file up to `partSize`, including an empty one) → `PUT /_u/put/:slug?f=<id>` with the whole file as the body
+   - a file with `partCount` > 1 → `PUT /_u/part/:slug?f=<id>&n=<part>` for each part `n` = 1…`partCount`; each response carries the part's `etag`, which you must keep for commit. Part `n` covers bytes `(n-1)*partSize` to `min(n*partSize, size)`. A failed request can simply be retried
+3. `POST /_u/commit/:slug` — send the `etag` of every part of every multi-part file; the server completes those files, then folds the new file list, metadata, and (optional) regenerated slug password into the canonical entry atomically. Until commit lands, downloads see the pre-modification state.
 
 If commit never arrives:
 
 - **Create flow** — the pending entry expires after 1 hour and the slug is free again
-- **Modify flow** — `uploadToken` and `pendingSession` stay until commit; `PUT` and `DELETE` on the slug return `UPLOAD_IN_PROGRESS` until then
+- **Modify flow** — `uploadToken` and the pending session stay until commit; `PUT` and `DELETE` on the slug return `UPLOAD_IN_PROGRESS` until then
 
-When a file link expires (TTL) or is deleted, its pointer is removed immediately (precise); the underlying file bytes are then reclaimed by a background sweep within about a day or two.
+**Cleanup of stored files.** When a file link is deleted (by you, or because its visit limit was used up), its files are removed right away. When a link expires (`ttl`), its record disappears at the exact expiry time, and its files are removed by the background cleanup: on Cloudflare a Cron Trigger runs it (with the suggested `0 3 * * *`, every day, with a complete check every other day — so leftovers are gone within about 48 hours); self-hosted, the bundled ticker runs it every 5 minutes. The cleanup only deletes a file after confirming its link record no longer exists, so a live link's files are never removed. With the KV fallback no cleanup job is needed — the stored pieces expire together with the link.
+
+**In the web UI.** After you submit, an "Uploading…" dialog shows a spinner and a progress bar. **Cancel upload** aborts the transfer and closes the dialog; the unfinished reservation just expires on its own. If something fails (for example a dropped connection), the dialog shows a translated error with **Back to edit** and **Retry**. On success it shows the short link and, for a new link, the one-time modification password, with **Copy link & password** (**Copy link** when no password was issued) and **OK**.
 
 #### POST /_u/reserve — start an upload session
 
@@ -421,7 +465,7 @@ Reserves a slug and plans a new upload session. Used for both **create** (no `sl
 | `slug`            | string   | No       | Custom slug (3–10 chars). Required to enter modify flow                           |
 | `removedFileIds`  | int[]    | No       | (Modify only) `id`s of existing files to drop on commit                           |
 | `redirectMode`    | string   | No       | `instant` or `manual`; default `instant`                                          |
-| `countdown` / `redirectPageTitle` / `redirectPageContent` / `manualBtnTitle` / `darkBackground` / `centerContent` / `maxHits` / `access` / `ttl` | — | No | Same semantics as URL slug create; applied at commit. **Multi-file slugs silently normalize away** all landing customization (`redirectMode='manual'`, `permanent=true`, `countdown=0`, `manualBtnTitle/redirectPageTitle/redirectPageContent=null`, `darkBackground/centerContent=false`) — the file-list landing is fixed. See "Multi-file landing page" below. |
+| `countdown` / `redirectPageTitle` / `redirectPageContent` / `manualBtnTitle` / `darkBackground` / `centerContent` / `maxHits` / `access` / `ttl` | — | No | Same semantics as URL slug create; applied at commit. **Multi-file slugs silently normalize away** all landing customization (`redirectMode='manual'`, `permanent=true`, `countdown=0`, `manualBtnTitle/redirectPageTitle/redirectPageContent=null`, `darkBackground/centerContent=false`) — the file-list landing is fixed. See "Multi-file landing page" above. |
 | `resetPassword`   | boolean  | No       | (Modify only) regenerate slug password at commit; default `false`                 |
 
 **Response (201 on create, 200 on modify):**
@@ -431,40 +475,54 @@ Reserves a slug and plans a new upload session. Used for both **create** (no `sl
   "slug": "aBc123",
   "uploadKey": "aBc123",
   "uploadToken": "f3a1b2c4d5e6f7a8b9c0d1e2",
-  "chunkSize": 10485760,
-  "chunks": [
-    { "idx": 0, "expectedSize": 10485760 },
-    { "idx": 1, "expectedSize": 5234156 }
-  ],
+  "partSize": 26214400,
   "files": [
-    { "id": 0, "name": "report.pdf", "size": 1572864, "mime": "application/pdf", "offset": 0 },
-    { "id": 1, "name": "data.csv",   "size": 14147052, "mime": "text/csv",      "offset": 1572864 }
+    { "id": 0, "name": "report.pdf", "size": 1572864,  "partCount": 1 },
+    { "id": 1, "name": "video.mp4",  "size": 64749568, "partCount": 3 }
   ],
   "short_url": "https://example.com/aBc123",
   "password": "HjKm5xNpQrSt2vWy"
 }
 ```
 
-`password` appears only on create (and on modify when `resetPassword: true`). Save it immediately — it's not retrievable later. The `chunks` array tells the client exactly what byte range to PUT for each `idx`.
+`password` appears only on create. Save it immediately — it's not retrievable later. (On modify, a regenerated password is returned by commit instead — see below.) `files` lists only the files to upload in this session, in the order you sent them; for modify, new files get fresh `id`s that continue after the slug's existing ones.
 
-#### PUT /_u/chunk/:slug?c=&lt;idx&gt; — upload one chunk
+#### PUT /_u/put/:slug?f=&lt;id&gt; — upload a one-part file
 
 **Headers:**
 
 | Header           | Required | Description                                |
 |------------------|----------|--------------------------------------------|
 | `X-Upload` | Yes      | Token from reserve                         |
-| `Content-Type`   | Yes      | `application/octet-stream`                 |
 
 **Query:**
 
 | Param | Description                                                                |
 |-------|----------------------------------------------------------------------------|
-| `c`   | Chunk index (matches `chunks[].idx` from reserve)                          |
+| `f`   | File `id` from the reserve response (a file whose `partCount` is 1)        |
 
-**Body:** Raw bytes for the chunk. Length must equal `chunks[idx].expectedSize`.
+**Body:** The raw bytes of the whole file.
 
 **Response (200):** `{ "ok": true }`
+
+#### PUT /_u/part/:slug?f=&lt;id&gt;&n=&lt;part&gt; — upload one part
+
+**Headers:**
+
+| Header           | Required | Description                                |
+|------------------|----------|--------------------------------------------|
+| `X-Upload` | Yes      | Token from reserve                         |
+
+**Query:**
+
+| Param | Description                                                                |
+|-------|----------------------------------------------------------------------------|
+| `f`   | File `id` from the reserve response (a file whose `partCount` is above 1)  |
+| `n`   | Part number, starting at 1, up to the file's `partCount`                   |
+
+**Body:** The raw bytes of that part — exactly `partSize` bytes, except the last part of the file.
+
+**Response (200):** `{ "partNumber": 2, "etag": "..." }` — keep the `etag` for commit.
 
 #### POST /_u/commit/:slug — finalize
 
@@ -474,7 +532,15 @@ Reserves a slug and plans a new upload session. Used for both **create** (no `sl
 |------------------|----------|-------------------|
 | `X-Upload` | Yes      | Token from reserve|
 
-**Body:** None.
+**Body:** For every file with `partCount` above 1, the parts you uploaded (files uploaded with `PUT /_u/put` are not listed; if no file is multi-part, the body may be omitted):
+
+```json
+{
+  "files": [
+    { "id": 1, "parts": [ { "partNumber": 1, "etag": "..." }, { "partNumber": 2, "etag": "..." }, { "partNumber": 3, "etag": "..." } ] }
+  ]
+}
+```
 
 **Response (200):**
 
@@ -490,7 +556,7 @@ Reserves a slug and plans a new upload session. Used for both **create** (no `sl
 
 `updated` is `false` for the initial commit (create flow), `true` for modify commits. If `resetPassword` was set during a modify reserve, the response also includes the new `password` — save it.
 
-If chunks are missing the server replies 400 with `{ "error": "COMMIT_INCOMPLETE", "missing": [idx, ...] }`. Re-PUT the listed chunks and re-commit.
+If a multi-file part list is incomplete the server replies 400 with `{ "error": "COMMIT_INCOMPLETE", "id": <fileId>, "expected": <partCount>, "got": <n> }`. Upload the missing parts and re-commit.
 
 #### GET /:slug?__f=1&i=&lt;idx&gt; — download a file
 
@@ -523,7 +589,7 @@ For **file slugs**, this endpoint serves the file-list / download page instead o
 
 # 速至短链（Shurl）
 
-单文件、零依赖的 Cloudflare Worker 短链接服务。一个 JS 文件 + 一个 KV 命名空间，一分钟内即可部署。
+单文件、零依赖的 Cloudflare Worker 短链接与文件分享服务。一个 JS 文件 + 一个 KV 命名空间（大文件另可加一个 R2 存储桶），一分钟内即可部署；也可用 Docker 自托管。
 
 ## 为什么选择速至短链？
 
@@ -542,7 +608,7 @@ For **file slugs**, this endpoint serves the file-list / download page instead o
 - **无需注册即可创建** — 打开页面、粘贴 URL、获得短链接。不要邮箱、不要 OAuth、无第三方跟踪。（第一方功能性 cookie 用于持久化主题/语言/解锁令牌/同访客去重——详见 API 文档列表）
 - **一次性短链密码** — 创建时显示一次，保存好它就能随时查看、编辑或删除你的链接 — 不用注册账号也能拥有链接的完整控制权
 - **Markdown 跳转页编辑器** — 工具栏（粗体 / 斜体 / 列表 / 代码 / 引用 / 分隔线 / 链接）+ 实时预览，打造品牌化跳转页面，自定义标题、按钮文案、亮色/暗色背景、内容居中
-- **每短码最多 128 MiB 文件上传** — 拖拽一到多个文件，浏览器端切成 10 MiB 分片流式写入 KV，每分片独立重试可断点续传
+- **文件分享，从小文件到超大文件** — 拖拽一到多个文件，浏览器经 Worker（绝不直连存储后端）按 25 MiB 分段上传每个文件，某一段失败会自动重试。上传期间显示带转圈动画的进度对话框和**中断上传**按钮；完成后点**复制链接和密码**，即可把新链接及其修改密码复制到剪贴板。能分享多大取决于文件存在哪里：使用 **R2 存储桶**（Cloudflare）或 **S3 兼容存储，如 MinIO**（自托管）时，没有固定的单短码上限；仅用 **KV** 时，每个短码最多 128 MiB（单个文件约 125 MiB）。自托管时，上传表单会显示剩余磁盘空间，放不下的上传会被拒绝；在 Cloudflare 上则会提示超大上传可能超出你套餐的免费存储额度
 - **三个正交的限定选项** — 每个链接可叠加任意组合：(a) **有效时长**（`ttl`，60 秒到 12 个月，绝对过期时间——修改时不会滑动过期窗口）、(b) **有效次数**（`maxHits`，N 次后自毁——`maxHits: 1` 对应经典"一次性链接"）、(c) **访问密码**（`access`，服务端门禁，访客需通过验证才进入内容）。UI 将三者归入「限定选项」面板，自由组合。次数采用"打开页面"语义 + 15 分钟同访客 cookie 去重；密码门禁失败不消耗配额
 - **限频而非封锁** — 基于被动指纹（IP + UA + TLS，无客户端存储）实施合理的每日配额（`LIMIT`，默认 10 次），代替强制登录
 
@@ -552,7 +618,7 @@ For **file slugs**, this endpoint serves the file-list / download page instead o
 - **灵活认证** — 短链密码（`X-Password`）或全局管理密码（`X-Admin` / `Bearer`）；私有部署可完全跳过认证
 - **自定义或随机短码** — 自选（3–10 位）或系统生成
 - **逐链接 TTL** — 每条链接可独立设置过期时间
-- **分片文件上传 API** — 三阶段 reserve / chunk / commit 协议，与短链共用同一个 KV；支持原子修改（增删文件、轮换密码），不打断并发下载
+- **分段文件上传 API** — reserve / 上传 / commit 协议（每个文件一个对象，分段上传）；支持原子修改（增删文件、轮换密码），不打断并发下载
 - **所有页面选项均可通过 API 设置** — 跳转模式、倒计时（0–600 秒）、标题、Markdown 正文、按钮文案、访问密码、暗色背景 — Web 界面能做的，API 都能做
 
 ### 管理员（持有管理密码）
@@ -561,7 +627,7 @@ For **file slugs**, this endpoint serves the file-list / download page instead o
 - **锁屏保护** — 可选 `LOCK` Secret，为 Web 界面加上密码门禁，同时 API 不受影响
 - **防枚举** — 全站无 404 响应；未知短码静默跳转至首页或可配置的 `DEFAULT` URL；所有写操作失败均返回 403
 - **防循环跳转** — 指向本服务或常见短链接服务（bit.ly、tinyurl.com、t.co 等）的目标 URL 在前端和 API 层面均被拒绝
-- **零基础设施** — 无需数据库、无需 Redis、无需 Docker；一个 JS 文件 + 一个 KV 命名空间，部署在 Cloudflare 全球 300+ 城市的边缘节点
+- **极简基础设施** — 在 Cloudflare 上：一个 JS 文件 + 一个 KV 命名空间（大文件另加一个 R2 存储桶），部署在 Cloudflare 全球 300+ 城市的边缘节点。想跑在自己的机器上？用 Docker 运行同一份 worker——见[自托管（Docker）](#自托管docker)
 
 ## 路由
 
@@ -574,8 +640,11 @@ For **file slugs**, this endpoint serves the file-list / download page instead o
 | `POST`   | `/`                           | 随机短码创建                                                                  |
 | `POST`   | `/:slug`                      | 指定短码创建，或验证 + 查询已有短码                                           |
 | `POST`   | `/_u/reserve`                 | 启动文件上传会话（新建文件短码或修改已有）                                    |
-| `PUT`    | `/_u/chunk/:slug?c=<idx>`     | 上传一个分片（原始字节）至活跃的上传会话                                      |
+| `PUT`    | `/_u/put/:slug?f=<id>`        | 一次请求上传整个小文件（单段）                                                |
+| `PUT`    | `/_u/part/:slug?f=<id>&n=<part>` | 上传多段文件的某一段（原始字节）                                           |
 | `POST`   | `/_u/commit/:slug`            | 提交并最终化上传会话                                                          |
+| `GET`    | `/_u/space`                   | 供 Web 界面使用：自托管时返回剩余 / 总存储空间（Cloudflare 上返回 `{ "mode": "none" }`） |
+| `POST`   | `/_cron`                      | 仅自托管：带 token 的后台文件清理触发端点（见[自托管](#自托管docker)）；Cloudflare 上返回 `404` |
 | `POST`   | `/_a/:slug`                   | 提交 `access`；成功 → set 解锁 cookie + 303 跳回 `/:slug`（不分 URL/文件 slug）；后续 GET 按 `redirectMode` 分发 |
 | `POST`   | `/_admin/auth`                | 仅浏览器：用管理密码换取 HttpOnly `shul_admin` cookie                       |
 | `POST`   | `/_admin/logout`              | 仅浏览器：清除 `shul_admin` cookie                                            |
@@ -621,7 +690,8 @@ Owner（管理密码或正确的 `X-Password`）的 GET 类响应包含 `maxHits
 
 1. 创建一个 Cloudflare Worker，将 `shurl.js` 的内容粘贴进去
 2. 绑定一个名为 `DATA` 的 **KV 命名空间**
-3. （可选）设置**环境变量**：
+3. （可选，用于超过 128 MiB 的文件分享）绑定一个名为 `BOS` 的 **R2 存储桶**。不绑定时文件存入 KV（每个短码 128 MiB）；绑定后文件存入 R2，没有固定的单短码上限。绑定 R2 的话，请再添加一个 **Cron 触发器**（例如 `0 3 * * *`，每天一次）——它负责删除已过期或已删除链接的文件（见[文件上传](#文件上传)）
+4. （可选）设置**环境变量**：
 
    | 变量名    | 类型   | 说明                                                                          |
    |-----------|--------|-------------------------------------------------------------------------------|
@@ -632,7 +702,43 @@ Owner（管理密码或正确的 `X-Password`）的 GET 类响应包含 `maxHits
    | `LOCK`    | Secret | 前端锁屏密码（3–64 位可打印字符，不含空格）；不影响 API；不设则开放访问                         |
    | `LIMIT`   | Text   | 公开实例每 24 小时操作限额（默认 10，创建 + 修改合计）                         |
 
-4. 点击 Worker 界面的**部署**按钮完成部署
+5. 点击 Worker 界面的**部署**按钮完成部署
+
+## 自托管（Docker）
+
+速至短链也能脱离 Cloudflare 运行，用同一份 worker 跑在 [workerd](https://github.com/cloudflare/workerd)（Cloudflare Workers 的开源内核）上。Cloudflare 的托管组件由你自己运行的服务替代：**KV → [Redis](https://redis.io)**（短链与文件记录）、**R2 → [MinIO](https://min.io)**（文件内容；任何 S3 兼容存储都可以）、**cron 触发器 → 一个小的 ticker 容器**，去调用带 token 的 `POST /_cron` 端点（独立 workerd 没有托管 cron）。浏览器仍从公共 CDN 加载 UI 资源，与 Cloudflare 上完全一致。
+
+发布的镜像是 `ghcr.io/onegbnet/shurl:latest`。一份开箱即用的 Docker Compose 文件和环境变量模板随本文档一起发布，名为 **`shurl.yaml`** 和 **`shurl.env`**。把 `shurl.yaml` 存为 `compose.yaml`，把 `shurl.env` 复制成 `.env`，设好 `ADMIN` 和 `CRON`，然后：
+
+```sh
+docker compose up -d
+# 打开 http://localhost:8080
+```
+
+workerd 在 8080 端口提供纯 HTTP——生产环境请在前面放一个 TLS 反向代理。
+
+容器环境变量：
+
+| 变量名    | 说明                                                                                                |
+|-----------|-----------------------------------------------------------------------------------------------------|
+| `DATA`    | 短链与文件记录用的 Redis URL（内置 `redis` 服务：`redis://redis:6379`；带密码：`redis://:password@host:6379`）。在 Cloudflare 上这是 KV 绑定。 |
+| `PREFIX`  | 可选的 Redis key 前缀，用于共用的 Redis。                                                           |
+| `BOS`     | 文件存储的 S3 URL：`http(s)://<accessKey>:<secretKey>@<host>:<port>/<bucket>`（可加 `?region=`）。默认指向内置 MinIO。短链不依赖它；**文件分享需要它**。想用 Cloudflare R2 代替 MinIO：设为 R2 的 S3 端点和 R2 访问密钥（https），并删掉 `minio` 服务。在 Cloudflare 上这是 R2 绑定。 |
+| `ADMIN`   | 管理密码——同 Cloudflare。                                                                           |
+| `CRON`    | `POST /_cron` 的 Bearer token。设任意随机串（例如 `openssl rand -hex 16`）——留空则清理永不运行，已过期链接的文件会一直留在存储里。 |
+| `LIMIT`   | 公开实例每 24 小时操作限额；内置 compose 文件设为 `100`。                                           |
+| `BASE`、`DEFAULT`、`TTL` | 同 Cloudflare。                                                              |
+
+内置 compose 文件还会读取这些变量（写在 `.env` 里）：`PORT`（宿主机端口，默认 `8080`）、`DATA_DIR`（数据在宿主机上的存放位置，默认 `./data`）、`MINIO_USER` / `MINIO_PASS` / `BUCKET`（内置 MinIO 的账号、密码和桶名——改了任何一个，都要同步改 `BOS`）。容器配置不会传入 `LOCK`。
+
+行为说明：
+
+- **持久化** — Redis 的数据保存在宿主机的 `${DATA_DIR}/redis`，MinIO 的保存在 `${DATA_DIR}/minio`（自动创建，无需 `chown`）；备份只需复制该文件夹。Redis 以 `--maxmemory-policy noeviction` 运行，这一项必须保留：清理任务把"链接记录不存在"当作"这条链接已经没了"并删除其文件，所以被 Redis 淘汰的记录会连带删掉一条仍有效链接的文件。
+- **存储桶** — 内置 MinIO 启动时会自己创建存储桶，`shurl` 服务会等它就绪再启动。worker 本身从不创建存储桶（与 Cloudflare 上的 R2 桶一样），所以你自备的存储桶必须事先存在。
+- **清理** — 内置的 `cron` 服务每 5 分钟调用一次 `POST /_cron`。每次运行都会检查已存储的文件，删除其链接已不存在（过期、被删除或次数用尽）的文件。只有确认链接记录已不存在，才会删除文件。
+- **剩余空间** — 使用内置 MinIO 时，上传表单会显示可用磁盘空间；放不下的上传会在发送任何数据前被拒绝（`STORAGE_FULL`）。
+
+其余一切——短链、跳转页、密码、过期、API——都与 Cloudflare 部署完全一致。
 
 ## API
 
@@ -679,25 +785,25 @@ X-Password: slug-password
 
 | 错误码                    | 状态码 | 说明                                                                       |
 |---------------------------|--------|----------------------------------------------------------------------------|
-| `NO_FILES`                | 400    | reserve（创建流程）的 `files` 为空                                         |
-| `INVALID_FILES`           | 400    | `files` 不是数组                                                           |
-| `INVALID_FILE`            | 400    | 某个 `files[]` 项的名字为空或大小非有限数                                  |
-| `TOTAL_TOO_BIG`           | 400    | 保留 + 新增文件累计大小超过单短码限额                                      |
+| `NO_FILES`                | 400    | reserve（创建流程）未提供 `files`（缺失、为空或不是数组）                  |
+| `FILE_NAME_REQUIRED`      | 400    | 某个 `files[]` 项的名字为空                                                |
+| `FILE_SIZE_INVALID`       | 400    | 某个 `files[]` 项的大小缺失、为负或不是数字                                |
+| `FILE_TOO_BIG`            | 400    | 某个文件超过存储后端的单文件上限；响应包含 `name`                          |
+| `TOTAL_TOO_BIG`           | 400    | 保留 + 新增文件累计大小超过单短码限额（仅 KV 存储）；响应包含 `max`        |
+| `STORAGE_FULL`            | 507    | 自托管：剩余磁盘空间不足以容纳本次上传；响应包含 `available` 与 `needed`（字节） |
 | `MODIFY_REMOVES_ALL`      | 400    | 修改会话执行后短码会变成零文件                                             |
-| `UNKNOWN_FILE_ID`         | 400    | `removedFileIds[]` 引用了短码上不存在的 `id`                               |
+| `UNKNOWN_FILE_ID`         | 400    | `removedFileIds[]`（reserve）或 `f`（put / part）引用了不存在的文件 `id`   |
 | `SLUG_IN_USE`             | 409    | 短码挂着创建流程的待提交预留；等过期后再试                                 |
 | `UPLOAD_IN_PROGRESS`      | 409    | 已有活跃上传会话；先 commit 或等其过期再修改                               |
-| `UPLOAD_TOKEN_INVALID`    | 403    | `X-Upload` 缺失或与活跃会话不匹配                                    |
+| `UPLOAD_TOKEN_INVALID`    | 403    | `X-Upload` 缺失或与活跃会话不匹配                                          |
 | `INVALID_SLUG`            | 400    | 短码不符合 `[a-zA-Z0-9]{3,10}` 模式                                        |
-| `INVALID_CHUNK_INDEX`     | 400    | `c` 查询参数缺失或非数字                                                   |
-| `CHUNK_OUT_OF_RANGE`      | 400    | 分片索引超出本次会话的 `[firstChunk..lastChunk]` 范围                      |
-| `CHUNK_SIZE_MISMATCH`     | 400    | 分片体长度与 `chunks[idx].expectedSize` 不符                               |
-| `CHUNK_SIZE_INVALID`      | 400    | 分片体长度不在 `1..chunkSize` 范围                                         |
-| `CHUNK_BODY_INVALID`      | 400    | 分片体不可读或长度未知                                                     |
-| `NO_PENDING_SESSION`      | 400    | 短码上没有活跃的上传会话                                                   |
+| `INVALID_PART`            | 400    | `f`（上传分段时还有 `n`）缺失、非数字，或 `n` 小于 1                       |
+| `NOT_SINGLE_FILE`         | 400    | 对需要多段的文件使用了 `PUT /_u/put` —— 请改用 `/_u/part`                  |
+| `NOT_MULTIPART_FILE`      | 400    | 对单段文件使用了 `PUT /_u/part` —— 请改用 `/_u/put`                        |
+| `PART_OUT_OF_RANGE`       | 400    | `n` 大于该文件的 `partCount`                                               |
 | `NOT_FILE_SLUG`           | 400    | 操作仅适用于 `type:"files"` 短码                                           |
-| `COMMIT_INCOMPLETE`       | 400    | 提交时部分分片缺失；响应包含 `missing: [idx, ...]`                         |
-| `NOT_FOUND`               | 404    | 短码不存在（chunk / commit 端点 — 它们不像 URL 端点那样掩盖枚举，因为 `INVALID_SLUG` 已经先一步把住格式） |
+| `COMMIT_INCOMPLETE`       | 400    | 提交时某个多段文件的分段不全；响应包含 `id`、`expected`、`got`             |
+| `NOT_FOUND`               | 404    | 短码不存在（put / part / commit 端点 — 它们不像 URL 端点那样掩盖枚举，因为 `INVALID_SLUG` 已经先一步把住格式） |
 
 注：`/:slug` 写入端点从不返回 404 —— 所有失败均使用 403 `VERIFY_FAILED` 以防止短码枚举。`/_u/...` 端点会返回 404 —— 但调用它们时已经表明你知道一个有效格式的短码，所以通过它们枚举不会比通过跳转探测更轻松。
 
@@ -901,29 +1007,33 @@ X-Password: slug-password
 
 ### 文件上传
 
-短码可承载跳转 URL **或** 一到多个文件（互斥 —— 创建时确定，不可互转）。文件短码走三段式分片上传协议，单次 Worker 请求只需要带一个分片。
+短码可承载跳转 URL **或** 一到多个文件（互斥 —— 创建时确定，不可互转）。每个文件作为独立对象存储，并经 Worker 分段上传，单次 Worker 请求只需要带一段。
 
-**硬限制**（编译进 Worker，不通过环境变量调）：
+**存储后端。** 文件存到下面第一个可用的后端：以 `BOS` 绑定的 **R2 存储桶**（Cloudflare）、以 URL 形式写在 `BOS` 里的 **S3 兼容存储**（自托管：MinIO，或经 S3 API 的 R2），两者都没配置时则**回退到 KV**。短链数据始终存放在 KV（Cloudflare）/ Redis（自托管）。
 
-- **分片大小：** 10 MiB —— 除最后一个外，每个分片严格等于该值
-- **单短码总大小：** 全部文件累计 ≤ 128 MiB（创建和修改都按保留 + 新增汇总核算）
+**限制：**
+
+- **分段大小：** 25 MiB —— 即 reserve 返回的 `partSize`。一个文件除最后一段外，每段严格等于该值；不超过 25 MiB 的文件就是单段
+- **单文件 / 单短码：** 使用 R2 或 S3 兼容存储时没有固定的单短码上限（单文件的实际上限是 S3 分段上传的 10,000 段，约 244 GiB）；自托管使用 MinIO 时，新上传还必须放得进剩余磁盘空间（`STORAGE_FULL`）。回退到 KV 时，每个短码总计最多 **128 MiB**，单个文件最多约 **125 MiB**（`TOTAL_TOO_BIG` / `FILE_TOO_BIG`）
 - **文件名：** ≤ 255 字符
 - **MIME 类型：** ≤ 128 字符
 
-**分片寻址。** 服务端把会话内所有文件视作一段连续字节流：第 `i` 个文件从 `offset[i]` 开始、占 `size[i]` 字节；分片以 10 MiB 为界从 `pendingSession.sessionStart` 开始切割。客户端不用自己算 —— `POST /_u/reserve` 返回的 `chunks` 数组就是确切计划，按里面的 `expectedSize` 把每个 `idx` PUT 上去即可。
-
 **生命周期：**
 
-1. `POST /_u/reserve` —— 服务端分配短码 + `uploadToken`，校验文件 metadata，返回分片计划。创建流程会得到全新短码；修改流程则定位到一个已有文件短码并验证 `X-Password`。
-2. `PUT /_u/chunk/:slug?c=<idx>` —— 上传各分片（顺序任意，重传安全 —— 后写覆盖前写）。
-3. `POST /_u/commit/:slug` —— 服务端核对所有分片到位，再把新的文件列表、metadata、（可选）重生密码原子地折叠进规范条目。提交未到位之前，下载看到的是修改前的状态。
+1. `POST /_u/reserve` —— 服务端分配短码 + `uploadToken`，校验文件 metadata，返回上传计划：`partSize`，以及每个文件的 `id` 和 `partCount`。创建流程会得到全新短码；修改流程则定位到一个已有文件短码并验证 `X-Password`。
+2. 带上 `X-Upload: <uploadToken>` 上传每个文件的字节，顺序任意：
+   - `partCount` 为 1 的文件（任何不超过 `partSize` 的文件，包括空文件）→ `PUT /_u/put/:slug?f=<id>`，请求体就是整个文件
+   - `partCount` 大于 1 的文件 → 对每一段 `n` = 1…`partCount` 调 `PUT /_u/part/:slug?f=<id>&n=<part>`；每次响应都带有该段的 `etag`，commit 时要用，请保存。第 `n` 段对应字节 `(n-1)*partSize` 到 `min(n*partSize, size)`。请求失败可直接重试
+3. `POST /_u/commit/:slug` —— 提交每个多段文件各段的 `etag`；服务端先完成这些文件，再把新的文件列表、metadata、（可选）重生密码原子地折叠进规范条目。提交未到位之前，下载看到的是修改前的状态。
 
 若 commit 始终未到：
 
 - **创建流程** —— 待提交条目 1 小时后过期，短码再次空闲
-- **修改流程** —— `uploadToken` 与 `pendingSession` 一直保留到 commit；期间对该短码的 `PUT` / `DELETE` 都会返回 `UPLOAD_IN_PROGRESS`
+- **修改流程** —— `uploadToken` 与待提交会话一直保留到 commit；期间对该短码的 `PUT` / `DELETE` 都会返回 `UPLOAD_IN_PROGRESS`
 
-当文件链接过期（TTL）或被删除时，其指针会立即移除（精确）；底层文件字节随后由后台扫描在约一两天内回收。
+**已存文件的清理。** 文件链接被删除（你删除，或访问次数用尽）时，其文件会立即移除。链接过期（`ttl`）时，其记录在到期的那一刻精确消失，文件则由后台清理移除：在 Cloudflare 上由 Cron 触发器运行（按建议的 `0 3 * * *`，每天一次，每隔一天做一次完整检查——残留文件约 48 小时内清除）；自托管时由内置 ticker 每 5 分钟运行一次。清理只有在确认链接记录已不存在后才会删除文件，所以仍有效的链接的文件绝不会被删。回退到 KV 时不需要清理任务——已存的分块会随链接一同过期。
+
+**在 Web 界面中。** 提交后会出现"上传中..."对话框，带转圈动画和进度条。**中断上传**会终止传输并关闭对话框；未完成的预留会自行过期。若出错（例如网络中断），对话框会显示已翻译的错误信息，并提供**返回修改**和**重试**。成功后显示短链接，新建的链接还会显示一次性修改密码，并提供**复制链接和密码**（未生成密码时为**复制链接**）和**好**。
 
 #### POST /_u/reserve — 启动上传会话
 
@@ -944,7 +1054,7 @@ X-Password: slug-password
 | `slug`            | string   | 否     | 自定义短码（3–10 位）；修改流程必须传                                       |
 | `removedFileIds`  | int[]    | 否     | （仅修改）提交时要删除的现有文件 `id` 列表                                  |
 | `redirectMode`    | string   | 否     | `instant` 或 `manual`；默认 `instant`                                       |
-| `countdown` / `redirectPageTitle` / `redirectPageContent` / `manualBtnTitle` / `darkBackground` / `centerContent` / `maxHits` / `access` / `ttl` | — | 否 | 与 URL 短码创建语义相同，提交时应用。 |
+| `countdown` / `redirectPageTitle` / `redirectPageContent` / `manualBtnTitle` / `darkBackground` / `centerContent` / `maxHits` / `access` / `ttl` | — | 否 | 与 URL 短码创建语义相同，提交时应用。**多文件短码会静默归一化**所有跳转页定制（`redirectMode='manual'`、`permanent=true`、`countdown=0`、`manualBtnTitle/redirectPageTitle/redirectPageContent=null`、`darkBackground/centerContent=false`）—— 文件列表页是固定的。见上文「多文件下载页面」。 |
 | `resetPassword`   | boolean  | 否     | （仅修改）提交时重生短链密码；默认 `false`                                  |
 
 **响应（创建 201、修改 200）：**
@@ -954,40 +1064,54 @@ X-Password: slug-password
   "slug": "aBc123",
   "uploadKey": "aBc123",
   "uploadToken": "f3a1b2c4d5e6f7a8b9c0d1e2",
-  "chunkSize": 10485760,
-  "chunks": [
-    { "idx": 0, "expectedSize": 10485760 },
-    { "idx": 1, "expectedSize": 5234156 }
-  ],
+  "partSize": 26214400,
   "files": [
-    { "id": 0, "name": "report.pdf", "size": 1572864, "mime": "application/pdf", "offset": 0 },
-    { "id": 1, "name": "data.csv",   "size": 14147052, "mime": "text/csv",      "offset": 1572864 }
+    { "id": 0, "name": "report.pdf", "size": 1572864,  "partCount": 1 },
+    { "id": 1, "name": "video.mp4",  "size": 64749568, "partCount": 3 }
   ],
   "short_url": "https://example.com/aBc123",
   "password": "HjKm5xNpQrSt2vWy"
 }
 ```
 
-`password` 仅在创建（以及修改时 `resetPassword: true`）返回。**请立即保存，事后无法找回。** `chunks` 数组明确告诉客户端每个 `idx` 该 PUT 哪一段字节。
+`password` 仅在创建时返回。**请立即保存，事后无法找回。**（修改时重生的密码由 commit 返回，见下文。）`files` 只列出本次会话要上传的文件，顺序与你发送时一致；修改时新文件的 `id` 接在该短码已有文件之后继续编号。
 
-#### PUT /_u/chunk/:slug?c=&lt;idx&gt; — 上传一个分片
+#### PUT /_u/put/:slug?f=&lt;id&gt; — 上传单段文件
 
 **请求头：**
 
 | 请求头           | 必填 | 说明                                       |
 |------------------|------|--------------------------------------------|
 | `X-Upload` | 是   | reserve 返回的 token                       |
-| `Content-Type`   | 是   | `application/octet-stream`                 |
 
 **查询参数：**
 
 | 参数 | 说明                                                              |
 |------|-------------------------------------------------------------------|
-| `c`  | 分片索引（与 reserve 返回的 `chunks[].idx` 对应）                 |
+| `f`  | reserve 响应里的文件 `id`（`partCount` 为 1 的文件）              |
 
-**请求体：** 分片的原始字节。长度必须等于 `chunks[idx].expectedSize`。
+**请求体：** 整个文件的原始字节。
 
 **响应（200）：** `{ "ok": true }`
+
+#### PUT /_u/part/:slug?f=&lt;id&gt;&n=&lt;part&gt; — 上传一段
+
+**请求头：**
+
+| 请求头           | 必填 | 说明                                       |
+|------------------|------|--------------------------------------------|
+| `X-Upload` | 是   | reserve 返回的 token                       |
+
+**查询参数：**
+
+| 参数 | 说明                                                              |
+|------|-------------------------------------------------------------------|
+| `f`  | reserve 响应里的文件 `id`（`partCount` 大于 1 的文件）            |
+| `n`  | 分段序号，从 1 开始，最大为该文件的 `partCount`                   |
+
+**请求体：** 该段的原始字节 —— 除文件最后一段外，必须恰好是 `partSize` 字节。
+
+**响应（200）：** `{ "partNumber": 2, "etag": "..." }` —— 请保存 `etag`，commit 时要用。
 
 #### POST /_u/commit/:slug — 提交
 
@@ -997,7 +1121,15 @@ X-Password: slug-password
 |------------------|------|---------------------|
 | `X-Upload` | 是   | reserve 返回的 token |
 
-**请求体：** 无。
+**请求体：** 对每个 `partCount` 大于 1 的文件，列出你上传的各段（用 `PUT /_u/put` 上传的文件不用列；若没有多段文件，可不带请求体）：
+
+```json
+{
+  "files": [
+    { "id": 1, "parts": [ { "partNumber": 1, "etag": "..." }, { "partNumber": 2, "etag": "..." }, { "partNumber": 3, "etag": "..." } ] }
+  ]
+}
+```
 
 **响应（200）：**
 
@@ -1013,7 +1145,7 @@ X-Password: slug-password
 
 `updated` 在创建流程首次提交时为 `false`，修改流程提交时为 `true`。若修改 reserve 时设置了 `resetPassword`，响应还会带上新的 `password` —— 请立即保存。
 
-若分片缺失，服务端返回 400 + `{ "error": "COMMIT_INCOMPLETE", "missing": [idx, ...] }`。重新 PUT 这些分片再 commit 即可。
+若某个多段文件的分段列表不完整，服务端返回 400 + `{ "error": "COMMIT_INCOMPLETE", "id": <文件id>, "expected": <partCount>, "got": <n> }`。补传缺失的分段再 commit 即可。
 
 #### GET /:slug?__f=1&i=&lt;idx&gt; — 下载文件
 
@@ -1046,7 +1178,7 @@ X-Password: slug-password
 
 # 速至短鏈（Shurl）
 
-單檔案、零依賴的 Cloudflare Worker 短連結服務。一個 JS 檔案 + 一個 KV 命名空間，一分鐘內即可部署。
+單檔案、零依賴的 Cloudflare Worker 短連結與檔案分享服務。一個 JS 檔案 + 一個 KV 命名空間（大型檔案另可加一個 R2 儲存貯體），一分鐘內即可部署；也可用 Docker 自我託管。
 
 ## 為什麼選擇速至短鏈？
 
@@ -1065,7 +1197,7 @@ X-Password: slug-password
 - **無需註冊即可建立** — 開啟頁面、貼上 URL、取得短連結。不要信箱、不要 OAuth、無第三方追蹤。（第一方功能性 cookie 用於持久化主題/語言/解鎖權杖/同訪客去重——詳見 API 文件清單）
 - **一次性短鏈密碼** — 建立時顯示一次，保存好它就能隨時檢視、編輯或刪除你的連結 — 不用註冊帳號也能擁有連結的完整控制權
 - **Markdown 跳轉頁編輯器** — 工具列（粗體 / 斜體 / 清單 / 程式碼 / 引用 / 分隔線 / 連結）+ 即時預覽，打造品牌化跳轉頁面，自訂標題、按鈕文案、亮色/暗色背景、內容置中
-- **每短碼最多 128 MiB 檔案上傳** — 拖曳一到多個檔案，瀏覽器端切成 10 MiB 分片串流寫入 KV，每分片獨立重試可斷點續傳
+- **檔案分享，從小檔案到超大檔案** — 拖曳一到多個檔案，瀏覽器經 Worker（絕不直連儲存後端）按 25 MiB 分段上傳每個檔案，某一段失敗會自動重試。上傳期間顯示帶轉圈動畫的進度對話框和**中斷上傳**按鈕；完成後點**複製連結和密碼**，即可把新連結及其修改密碼複製到剪貼簿。能分享多大取決於檔案存在哪裡：使用 **R2 儲存貯體**（Cloudflare）或 **S3 相容儲存，如 MinIO**（自我託管）時，沒有固定的單短碼上限；僅用 **KV** 時，每個短碼最多 128 MiB（單一檔案約 125 MiB）。自我託管時，上傳表單會顯示剩餘磁碟空間，放不下的上傳會被拒絕；在 Cloudflare 上則會提示超大上傳可能超出你方案的免費儲存額度
 - **三個正交的限定選項** — 每個連結可疊加任意組合：(a) **有效時長**（`ttl`，60 秒到 12 個月，絕對過期時間——修改時不會滑動過期視窗）、(b) **有效次數**（`maxHits`，N 次後自毀——`maxHits: 1` 對應經典「一次性連結」）、(c) **存取密碼**（`access`，伺服端門禁，訪客需通過驗證才進入內容）。UI 將三者歸入「限定選項」面板，自由組合。次數採用「打開頁面」語意 + 15 分鐘同訪客 cookie 去重；密碼門禁失敗不消耗配額
 - **限頻而非封鎖** — 基於被動指紋（IP + UA + TLS，無用戶端儲存）實施合理的每日配額（`LIMIT`，預設 10 次），代替強制登入
 
@@ -1075,7 +1207,7 @@ X-Password: slug-password
 - **靈活認證** — 短鏈密碼（`X-Password`）或全域管理密碼（`X-Admin` / `Bearer`）；私有部署可完全跳過認證
 - **自訂或隨機短碼** — 自選（3–10 位）或系統產生
 - **逐連結 TTL** — 每條連結可獨立設定過期時間
-- **分片檔案上傳 API** — 三階段 reserve / chunk / commit 協定，與短連結共用同一個 KV；支援原子修改（增刪檔案、輪換密碼），不打斷並行下載
+- **分段檔案上傳 API** — reserve / 上傳 / commit 協定（每個檔案一個物件，分段上傳）；支援原子修改（增刪檔案、輪換密碼），不打斷並行下載
 - **所有頁面選項均可透過 API 設定** — 跳轉模式、倒數計時（0–600 秒）、標題、Markdown 正文、按鈕文案、存取密碼、暗色背景 — Web 介面能做的，API 都能做
 
 ### 管理員（持有管理密碼）
@@ -1084,7 +1216,7 @@ X-Password: slug-password
 - **鎖屏保護** — 選用 `LOCK` Secret，為 Web 介面加上密碼門禁，同時 API 不受影響
 - **防列舉** — 全站無 404 回應；未知短碼靜默跳轉至首頁或可配置的 `DEFAULT` URL；所有寫入操作失敗均回傳 403
 - **防循環跳轉** — 指向本服務或常見短連結服務（bit.ly、tinyurl.com、t.co 等）的目標 URL 在前端和 API 層面均被拒絕
-- **零基礎設施** — 無需資料庫、無需 Redis、無需 Docker；一個 JS 檔案 + 一個 KV 命名空間，部署在 Cloudflare 全球 300+ 城市的邊緣節點
+- **極簡基礎設施** — 在 Cloudflare 上：一個 JS 檔案 + 一個 KV 命名空間（大型檔案另加一個 R2 儲存貯體），部署在 Cloudflare 全球 300+ 城市的邊緣節點。想跑在自己的機器上？用 Docker 執行同一份 worker——見[自我託管（Docker）](#自我託管docker)
 
 ## 路由
 
@@ -1097,8 +1229,11 @@ X-Password: slug-password
 | `POST`   | `/`                           | 隨機短碼建立                                                                  |
 | `POST`   | `/:slug`                      | 指定短碼建立，或驗證 + 查詢既有短碼                                           |
 | `POST`   | `/_u/reserve`                 | 啟動檔案上傳工作階段（新建檔案短碼或修改既有）                                |
-| `PUT`    | `/_u/chunk/:slug?c=<idx>`     | 上傳一個分片（原始位元組）至作用中的上傳工作階段                              |
+| `PUT`    | `/_u/put/:slug?f=<id>`        | 一次請求上傳整個小檔案（單段）                                                |
+| `PUT`    | `/_u/part/:slug?f=<id>&n=<part>` | 上傳多段檔案的某一段（原始位元組）                                         |
 | `POST`   | `/_u/commit/:slug`            | 提交並最終化上傳工作階段                                                      |
+| `GET`    | `/_u/space`                   | 供 Web 介面使用：自我託管時回傳剩餘 / 總儲存空間（Cloudflare 上回傳 `{ "mode": "none" }`） |
+| `POST`   | `/_cron`                      | 僅自我託管：帶 token 的背景檔案清理觸發端點（見[自我託管](#自我託管docker)）；Cloudflare 上回傳 `404` |
 | `POST`   | `/_a/:slug`                   | 提交 `access`；成功 → set 解鎖 cookie + 303 跳回 `/:slug`（不分 URL/檔案 slug）；後續 GET 按 `redirectMode` 分發 |
 | `POST`   | `/_admin/auth`                | 僅瀏覽器：以管理密碼換取 HttpOnly `shul_admin` cookie                       |
 | `POST`   | `/_admin/logout`              | 僅瀏覽器：清除 `shul_admin` cookie                                            |
@@ -1144,7 +1279,8 @@ X-Password: slug-password
 
 1. 建立一個 Cloudflare Worker，將 `shurl.js` 的內容貼入
 2. 綁定一個名為 `DATA` 的 **KV 命名空間**
-3. （選用）設定**環境變數**：
+3. （選用，用於超過 128 MiB 的檔案分享）綁定一個名為 `BOS` 的 **R2 儲存貯體**。不綁定時檔案存入 KV（每個短碼 128 MiB）；綁定後檔案存入 R2，沒有固定的單短碼上限。綁定 R2 的話，請再新增一個 **Cron 觸發器**（例如 `0 3 * * *`，每天一次）——它負責刪除已過期或已刪除連結的檔案（見[檔案上傳](#檔案上傳)）
+4. （選用）設定**環境變數**：
 
    | 變數名    | 類型   | 說明                                                                          |
    |-----------|--------|-------------------------------------------------------------------------------|
@@ -1155,7 +1291,43 @@ X-Password: slug-password
    | `LOCK`    | Secret | 前端鎖屏密碼（3–64 位可列印字元，不含空格）；不影響 API；不設則開放存取                         |
    | `LIMIT`   | Text   | 公開實例每 24 小時操作限額（預設 10，建立 + 修改合計）                         |
 
-4. 點擊 Worker 介面的**部署**按鈕完成部署
+5. 點擊 Worker 介面的**部署**按鈕完成部署
+
+## 自我託管（Docker）
+
+速至短鏈也能脫離 Cloudflare 執行，用同一份 worker 跑在 [workerd](https://github.com/cloudflare/workerd)（Cloudflare Workers 的開源核心）上。Cloudflare 的託管元件由你自己執行的服務取代：**KV → [Redis](https://redis.io)**（短連結與檔案記錄）、**R2 → [MinIO](https://min.io)**（檔案內容；任何 S3 相容儲存都可以）、**cron 觸發器 → 一個小的 ticker 容器**，去呼叫帶 token 的 `POST /_cron` 端點（獨立 workerd 沒有託管 cron）。瀏覽器仍從公共 CDN 載入 UI 資源，與 Cloudflare 上完全一致。
+
+發布的映像是 `ghcr.io/onegbnet/shurl:latest`。一份開箱即用的 Docker Compose 檔案和環境變數範本隨本文件一起發布，名為 **`shurl.yaml`** 和 **`shurl.env`**。把 `shurl.yaml` 存為 `compose.yaml`，把 `shurl.env` 複製成 `.env`，設好 `ADMIN` 和 `CRON`，然後：
+
+```sh
+docker compose up -d
+# 開啟 http://localhost:8080
+```
+
+workerd 在 8080 連接埠提供純 HTTP——正式環境請在前面放一個 TLS 反向代理。
+
+容器環境變數：
+
+| 變數名    | 說明                                                                                                |
+|-----------|-----------------------------------------------------------------------------------------------------|
+| `DATA`    | 短連結與檔案記錄用的 Redis URL（內建 `redis` 服務：`redis://redis:6379`；帶密碼：`redis://:password@host:6379`）。在 Cloudflare 上這是 KV 綁定。 |
+| `PREFIX`  | 選用的 Redis key 前綴，用於共用的 Redis。                                                           |
+| `BOS`     | 檔案儲存的 S3 URL：`http(s)://<accessKey>:<secretKey>@<host>:<port>/<bucket>`（可加 `?region=`）。預設指向內建 MinIO。短連結不依賴它；**檔案分享需要它**。想用 Cloudflare R2 取代 MinIO：設為 R2 的 S3 端點和 R2 存取金鑰（https），並刪掉 `minio` 服務。在 Cloudflare 上這是 R2 綁定。 |
+| `ADMIN`   | 管理密碼——同 Cloudflare。                                                                           |
+| `CRON`    | `POST /_cron` 的 Bearer token。設任意隨機字串（例如 `openssl rand -hex 16`）——留空則清理永不執行，已過期連結的檔案會一直留在儲存裡。 |
+| `LIMIT`   | 公開實例每 24 小時操作限額；內建 compose 檔案設為 `100`。                                           |
+| `BASE`、`DEFAULT`、`TTL` | 同 Cloudflare。                                                              |
+
+內建 compose 檔案還會讀取這些變數（寫在 `.env` 裡）：`PORT`（主機連接埠，預設 `8080`）、`DATA_DIR`（資料在主機上的存放位置，預設 `./data`）、`MINIO_USER` / `MINIO_PASS` / `BUCKET`（內建 MinIO 的帳號、密碼和貯體名稱——改了任何一個，都要同步改 `BOS`）。容器設定不會傳入 `LOCK`。
+
+行為說明：
+
+- **持久化** — Redis 的資料保存在主機的 `${DATA_DIR}/redis`，MinIO 的保存在 `${DATA_DIR}/minio`（自動建立，無需 `chown`）；備份只需複製該資料夾。Redis 以 `--maxmemory-policy noeviction` 執行，這一項必須保留：清理任務把「連結記錄不存在」當作「這條連結已經沒了」並刪除其檔案，所以被 Redis 淘汰的記錄會連帶刪掉一條仍有效連結的檔案。
+- **儲存貯體** — 內建 MinIO 啟動時會自己建立儲存貯體，`shurl` 服務會等它就緒再啟動。worker 本身從不建立儲存貯體（與 Cloudflare 上的 R2 貯體一樣），所以你自備的儲存貯體必須事先存在。
+- **清理** — 內建的 `cron` 服務每 5 分鐘呼叫一次 `POST /_cron`。每次執行都會檢查已儲存的檔案，刪除其連結已不存在（過期、被刪除或次數用盡）的檔案。只有確認連結記錄已不存在，才會刪除檔案。
+- **剩餘空間** — 使用內建 MinIO 時，上傳表單會顯示可用磁碟空間；放不下的上傳會在傳送任何資料前被拒絕（`STORAGE_FULL`）。
+
+其餘一切——短連結、跳轉頁、密碼、過期、API——都與 Cloudflare 部署完全一致。
 
 ## API
 
@@ -1202,25 +1374,25 @@ X-Password: slug-password
 
 | 錯誤碼                    | 狀態碼 | 說明                                                                       |
 |---------------------------|--------|----------------------------------------------------------------------------|
-| `NO_FILES`                | 400    | reserve（建立流程）的 `files` 為空                                         |
-| `INVALID_FILES`           | 400    | `files` 不是陣列                                                           |
-| `INVALID_FILE`            | 400    | 某個 `files[]` 項的名稱為空或大小非有限數                                  |
-| `TOTAL_TOO_BIG`           | 400    | 保留 + 新增檔案累計大小超過單短碼限額                                      |
+| `NO_FILES`                | 400    | reserve（建立流程）未提供 `files`（缺失、為空或不是陣列）                  |
+| `FILE_NAME_REQUIRED`      | 400    | 某個 `files[]` 項的名稱為空                                                |
+| `FILE_SIZE_INVALID`       | 400    | 某個 `files[]` 項的大小缺失、為負或不是數字                                |
+| `FILE_TOO_BIG`            | 400    | 某個檔案超過儲存後端的單檔上限；回應包含 `name`                            |
+| `TOTAL_TOO_BIG`           | 400    | 保留 + 新增檔案累計大小超過單短碼限額（僅 KV 儲存）；回應包含 `max`        |
+| `STORAGE_FULL`            | 507    | 自我託管：剩餘磁碟空間不足以容納本次上傳；回應包含 `available` 與 `needed`（位元組） |
 | `MODIFY_REMOVES_ALL`      | 400    | 修改工作階段執行後短碼會變成零檔案                                         |
-| `UNKNOWN_FILE_ID`         | 400    | `removedFileIds[]` 引用了短碼上不存在的 `id`                               |
+| `UNKNOWN_FILE_ID`         | 400    | `removedFileIds[]`（reserve）或 `f`（put / part）引用了不存在的檔案 `id`   |
 | `SLUG_IN_USE`             | 409    | 短碼掛著建立流程的待提交預留；等過期後再試                                 |
 | `UPLOAD_IN_PROGRESS`      | 409    | 已有作用中的上傳工作階段；先 commit 或等其過期再修改                       |
-| `UPLOAD_TOKEN_INVALID`    | 403    | `X-Upload` 缺失或與作用中工作階段不符                                |
+| `UPLOAD_TOKEN_INVALID`    | 403    | `X-Upload` 缺失或與作用中工作階段不符                                      |
 | `INVALID_SLUG`            | 400    | 短碼不符合 `[a-zA-Z0-9]{3,10}` 模式                                        |
-| `INVALID_CHUNK_INDEX`     | 400    | `c` 查詢參數缺失或非數字                                                   |
-| `CHUNK_OUT_OF_RANGE`      | 400    | 分片索引超出本次工作階段的 `[firstChunk..lastChunk]` 範圍                  |
-| `CHUNK_SIZE_MISMATCH`     | 400    | 分片體長度與 `chunks[idx].expectedSize` 不符                               |
-| `CHUNK_SIZE_INVALID`      | 400    | 分片體長度不在 `1..chunkSize` 範圍                                         |
-| `CHUNK_BODY_INVALID`      | 400    | 分片體不可讀或長度未知                                                     |
-| `NO_PENDING_SESSION`      | 400    | 短碼上沒有作用中的上傳工作階段                                             |
+| `INVALID_PART`            | 400    | `f`（上傳分段時還有 `n`）缺失、非數字，或 `n` 小於 1                       |
+| `NOT_SINGLE_FILE`         | 400    | 對需要多段的檔案使用了 `PUT /_u/put` —— 請改用 `/_u/part`                  |
+| `NOT_MULTIPART_FILE`      | 400    | 對單段檔案使用了 `PUT /_u/part` —— 請改用 `/_u/put`                        |
+| `PART_OUT_OF_RANGE`       | 400    | `n` 大於該檔案的 `partCount`                                               |
 | `NOT_FILE_SLUG`           | 400    | 操作僅適用於 `type:"files"` 短碼                                           |
-| `COMMIT_INCOMPLETE`       | 400    | 提交時部分分片缺失；回應包含 `missing: [idx, ...]`                         |
-| `NOT_FOUND`               | 404    | 短碼不存在（chunk / commit 端點 — 它們不像 URL 端點那樣掩蓋列舉，因為 `INVALID_SLUG` 已先行守住格式） |
+| `COMMIT_INCOMPLETE`       | 400    | 提交時某個多段檔案的分段不全；回應包含 `id`、`expected`、`got`             |
+| `NOT_FOUND`               | 404    | 短碼不存在（put / part / commit 端點 — 它們不像 URL 端點那樣掩蓋列舉，因為 `INVALID_SLUG` 已先行守住格式） |
 
 注：`/:slug` 寫入端點從不回傳 404 —— 所有失敗均使用 403 `VERIFY_FAILED` 以防止短碼列舉。`/_u/...` 端點會回傳 404 —— 但呼叫它們時已經表明你知道一個有效格式的短碼，所以透過它們列舉並不比透過跳轉探測更輕鬆。
 
@@ -1424,29 +1596,33 @@ X-Password: slug-password
 
 ### 檔案上傳
 
-短碼可承載跳轉 URL **或** 一到多個檔案（互斥 —— 建立時確定，不可互轉）。檔案短碼走三段式分片上傳協定，單次 Worker 請求只需要帶一個分片。
+短碼可承載跳轉 URL **或** 一到多個檔案（互斥 —— 建立時確定，不可互轉）。每個檔案作為獨立物件儲存，並經 Worker 分段上傳，單次 Worker 請求只需要帶一段。
 
-**硬限制**（編譯進 Worker，不透過環境變數調整）：
+**儲存後端。** 檔案存到下面第一個可用的後端：以 `BOS` 綁定的 **R2 儲存貯體**（Cloudflare）、以 URL 形式寫在 `BOS` 裡的 **S3 相容儲存**（自我託管：MinIO，或經 S3 API 的 R2），兩者都沒設定時則**回退到 KV**。短連結資料始終存放在 KV（Cloudflare）/ Redis（自我託管）。
 
-- **分片大小：** 10 MiB —— 除最後一個外，每個分片嚴格等於該值
-- **單短碼總大小：** 全部檔案累計 ≤ 128 MiB（建立和修改都按保留 + 新增彙總核算）
+**限制：**
+
+- **分段大小：** 25 MiB —— 即 reserve 回傳的 `partSize`。一個檔案除最後一段外，每段嚴格等於該值；不超過 25 MiB 的檔案就是單段
+- **單檔 / 單短碼：** 使用 R2 或 S3 相容儲存時沒有固定的單短碼上限（單檔的實際上限是 S3 分段上傳的 10,000 段，約 244 GiB）；自我託管使用 MinIO 時，新上傳還必須放得進剩餘磁碟空間（`STORAGE_FULL`）。回退到 KV 時，每個短碼總計最多 **128 MiB**，單一檔案最多約 **125 MiB**（`TOTAL_TOO_BIG` / `FILE_TOO_BIG`）
 - **檔案名：** ≤ 255 字元
 - **MIME 類型：** ≤ 128 字元
 
-**分片定址。** 伺服器把工作階段內所有檔案視作一段連續位元組流：第 `i` 個檔案從 `offset[i]` 開始、佔 `size[i]` 位元組；分片以 10 MiB 為界從 `pendingSession.sessionStart` 開始切割。客戶端不必自行計算 —— `POST /_u/reserve` 回傳的 `chunks` 陣列就是確切計畫，按裡面的 `expectedSize` 把每個 `idx` PUT 上去即可。
-
 **生命週期：**
 
-1. `POST /_u/reserve` —— 伺服器分配短碼 + `uploadToken`，校驗檔案 metadata，回傳分片計畫。建立流程會得到全新短碼；修改流程則定位到一個既有檔案短碼並驗證 `X-Password`。
-2. `PUT /_u/chunk/:slug?c=<idx>` —— 上傳各分片（順序任意，重傳安全 —— 後寫覆蓋前寫）。
-3. `POST /_u/commit/:slug` —— 伺服器核對所有分片到位，再把新的檔案列表、metadata、（可選）重新產生的密碼原子地折入規範條目。提交未到位之前，下載看到的是修改前的狀態。
+1. `POST /_u/reserve` —— 伺服器分配短碼 + `uploadToken`，校驗檔案 metadata，回傳上傳計畫：`partSize`，以及每個檔案的 `id` 和 `partCount`。建立流程會得到全新短碼；修改流程則定位到一個既有檔案短碼並驗證 `X-Password`。
+2. 帶上 `X-Upload: <uploadToken>` 上傳每個檔案的位元組，順序任意：
+   - `partCount` 為 1 的檔案（任何不超過 `partSize` 的檔案，包括空檔案）→ `PUT /_u/put/:slug?f=<id>`，請求體就是整個檔案
+   - `partCount` 大於 1 的檔案 → 對每一段 `n` = 1…`partCount` 呼叫 `PUT /_u/part/:slug?f=<id>&n=<part>`；每次回應都帶有該段的 `etag`，commit 時要用，請保存。第 `n` 段對應位元組 `(n-1)*partSize` 到 `min(n*partSize, size)`。請求失敗可直接重試
+3. `POST /_u/commit/:slug` —— 提交每個多段檔案各段的 `etag`；伺服器先完成這些檔案，再把新的檔案列表、metadata、（可選）重新產生的密碼原子地折入規範條目。提交未到位之前，下載看到的是修改前的狀態。
 
 若 commit 始終未到：
 
 - **建立流程** —— 待提交條目 1 小時後過期，短碼再次空閒
-- **修改流程** —— `uploadToken` 與 `pendingSession` 一直保留到 commit；期間對該短碼的 `PUT` / `DELETE` 都會回傳 `UPLOAD_IN_PROGRESS`
+- **修改流程** —— `uploadToken` 與待提交工作階段一直保留到 commit；期間對該短碼的 `PUT` / `DELETE` 都會回傳 `UPLOAD_IN_PROGRESS`
 
-當檔案連結過期（TTL）或被刪除時，其指標會立即移除（精確）；底層檔案位元組隨後由背景掃描在約一兩天內回收。
+**已存檔案的清理。** 檔案連結被刪除（你刪除，或造訪次數用盡）時，其檔案會立即移除。連結過期（`ttl`）時，其記錄在到期的那一刻精確消失，檔案則由背景清理移除：在 Cloudflare 上由 Cron 觸發器執行（按建議的 `0 3 * * *`，每天一次，每隔一天做一次完整檢查——殘留檔案約 48 小時內清除）；自我託管時由內建 ticker 每 5 分鐘執行一次。清理只有在確認連結記錄已不存在後才會刪除檔案，所以仍有效的連結的檔案絕不會被刪。回退到 KV 時不需要清理任務——已存的分塊會隨連結一同過期。
+
+**在 Web 介面中。** 提交後會出現「上傳中...」對話框，帶轉圈動畫和進度條。**中斷上傳**會終止傳輸並關閉對話框；未完成的預留會自行過期。若出錯（例如網路中斷），對話框會顯示已翻譯的錯誤訊息，並提供**返回修改**和**重試**。成功後顯示短連結，新建的連結還會顯示一次性修改密碼，並提供**複製連結和密碼**（未產生密碼時為**複製連結**）和**好**。
 
 #### POST /_u/reserve — 啟動上傳工作階段
 
@@ -1465,10 +1641,10 @@ X-Password: slug-password
 |-------------------|----------|--------|-----------------------------------------------------------------------------|
 | `files`           | array    | 建立   | `{ name, size, mime? }` 陣列；建立必填，修改可選（追加用）                  |
 | `slug`            | string   | 否     | 自訂短碼（3–10 位）；修改流程必須傳                                         |
-| `removedFileIds`  | int[]    | 否     | （僅修改）提交時要刪除的既有檔案 `id` 清單                                  |
+| `removedFileIds`  | int[]    | 否     | （僅修改）提交時要刪除的現有檔案 `id` 列表                                  |
 | `redirectMode`    | string   | 否     | `instant` 或 `manual`；預設 `instant`                                       |
-| `countdown` / `redirectPageTitle` / `redirectPageContent` / `manualBtnTitle` / `darkBackground` / `centerContent` / `maxHits` / `access` / `ttl` | — | 否 | 與 URL 短碼建立語意相同，提交時套用。 |
-| `resetPassword`   | boolean  | 否     | （僅修改）提交時重新產生短鏈密碼；預設 `false`                              |
+| `countdown` / `redirectPageTitle` / `redirectPageContent` / `manualBtnTitle` / `darkBackground` / `centerContent` / `maxHits` / `access` / `ttl` | — | 否 | 與 URL 短碼建立語意相同，提交時套用。**多檔案短碼會靜默歸一化**所有跳轉頁自訂（`redirectMode='manual'`、`permanent=true`、`countdown=0`、`manualBtnTitle/redirectPageTitle/redirectPageContent=null`、`darkBackground/centerContent=false`）—— 檔案列表頁是固定的。見上文「多檔案下載頁面」。 |
+| `resetPassword`   | boolean  | 否     | （僅修改）提交時重新產生短鏈密碼；預設 `false`                             |
 
 **回應（建立 201、修改 200）：**
 
@@ -1477,40 +1653,54 @@ X-Password: slug-password
   "slug": "aBc123",
   "uploadKey": "aBc123",
   "uploadToken": "f3a1b2c4d5e6f7a8b9c0d1e2",
-  "chunkSize": 10485760,
-  "chunks": [
-    { "idx": 0, "expectedSize": 10485760 },
-    { "idx": 1, "expectedSize": 5234156 }
-  ],
+  "partSize": 26214400,
   "files": [
-    { "id": 0, "name": "report.pdf", "size": 1572864, "mime": "application/pdf", "offset": 0 },
-    { "id": 1, "name": "data.csv",   "size": 14147052, "mime": "text/csv",      "offset": 1572864 }
+    { "id": 0, "name": "report.pdf", "size": 1572864,  "partCount": 1 },
+    { "id": 1, "name": "video.mp4",  "size": 64749568, "partCount": 3 }
   ],
   "short_url": "https://example.com/aBc123",
   "password": "HjKm5xNpQrSt2vWy"
 }
 ```
 
-`password` 僅在建立（以及修改時 `resetPassword: true`）回傳。**請立即儲存，事後無法找回。** `chunks` 陣列明確告訴客戶端每個 `idx` 該 PUT 哪一段位元組。
+`password` 僅在建立時回傳。**請立即儲存，事後無法找回。**（修改時重新產生的密碼由 commit 回傳，見下文。）`files` 只列出本次工作階段要上傳的檔案，順序與你傳送時一致；修改時新檔案的 `id` 接在該短碼既有檔案之後繼續編號。
 
-#### PUT /_u/chunk/:slug?c=&lt;idx&gt; — 上傳一個分片
+#### PUT /_u/put/:slug?f=&lt;id&gt; — 上傳單段檔案
 
 **請求標頭：**
 
 | 請求標頭         | 必填 | 說明                                       |
 |------------------|------|--------------------------------------------|
 | `X-Upload` | 是   | reserve 回傳的 token                       |
-| `Content-Type`   | 是   | `application/octet-stream`                 |
 
 **查詢參數：**
 
 | 參數 | 說明                                                              |
 |------|-------------------------------------------------------------------|
-| `c`  | 分片索引（與 reserve 回傳的 `chunks[].idx` 對應）                 |
+| `f`  | reserve 回應裡的檔案 `id`（`partCount` 為 1 的檔案）              |
 
-**請求體：** 分片的原始位元組。長度必須等於 `chunks[idx].expectedSize`。
+**請求體：** 整個檔案的原始位元組。
 
 **回應（200）：** `{ "ok": true }`
+
+#### PUT /_u/part/:slug?f=&lt;id&gt;&n=&lt;part&gt; — 上傳一段
+
+**請求標頭：**
+
+| 請求標頭         | 必填 | 說明                                       |
+|------------------|------|--------------------------------------------|
+| `X-Upload` | 是   | reserve 回傳的 token                       |
+
+**查詢參數：**
+
+| 參數 | 說明                                                              |
+|------|-------------------------------------------------------------------|
+| `f`  | reserve 回應裡的檔案 `id`（`partCount` 大於 1 的檔案）            |
+| `n`  | 分段序號，從 1 開始，最大為該檔案的 `partCount`                   |
+
+**請求體：** 該段的原始位元組 —— 除檔案最後一段外，必須恰好是 `partSize` 位元組。
+
+**回應（200）：** `{ "partNumber": 2, "etag": "..." }` —— 請保存 `etag`，commit 時要用。
 
 #### POST /_u/commit/:slug — 提交
 
@@ -1520,7 +1710,15 @@ X-Password: slug-password
 |------------------|------|---------------------|
 | `X-Upload` | 是   | reserve 回傳的 token |
 
-**請求體：** 無。
+**請求體：** 對每個 `partCount` 大於 1 的檔案，列出你上傳的各段（用 `PUT /_u/put` 上傳的檔案不用列；若沒有多段檔案，可不帶請求體）：
+
+```json
+{
+  "files": [
+    { "id": 1, "parts": [ { "partNumber": 1, "etag": "..." }, { "partNumber": 2, "etag": "..." }, { "partNumber": 3, "etag": "..." } ] }
+  ]
+}
+```
 
 **回應（200）：**
 
@@ -1536,7 +1734,7 @@ X-Password: slug-password
 
 `updated` 在建立流程首次提交時為 `false`，修改流程提交時為 `true`。若修改 reserve 時設定了 `resetPassword`，回應還會帶上新的 `password` —— 請立即儲存。
 
-若分片缺失，伺服器回傳 400 + `{ "error": "COMMIT_INCOMPLETE", "missing": [idx, ...] }`。重新 PUT 這些分片再 commit 即可。
+若某個多段檔案的分段列表不完整，伺服器回傳 400 + `{ "error": "COMMIT_INCOMPLETE", "id": <檔案id>, "expected": <partCount>, "got": <n> }`。補傳缺失的分段再 commit 即可。
 
 #### GET /:slug?__f=1&i=&lt;idx&gt; — 下載檔案
 
