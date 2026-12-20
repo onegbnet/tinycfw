@@ -32,6 +32,9 @@ function buildSetCookie(name, value, opts = {}) {
   parts.push(`SameSite=${opts.sameSite || "Lax"}`);
   return parts.join("; ");
 }
+function clearCookie(name, opts = {}) {
+  return buildSetCookie(name, "", { ...opts, maxAge: 0 });
+}
 
 var SUPPORTED_LANGS_DEFAULT = [
   "en",
@@ -439,7 +442,13 @@ function makeWorkersAiDriver({ binding, defaultModel } = {}) {
 }
 function makeOllamaDriver({ baseUrl, defaultModel } = {}) {
   const base = String(baseUrl || "http://localhost:11434").replace(/\/+$/, "");
-  const def = defaultModel || CF_TO_OLLAMA[CF_DEFAULT_MODEL] || "llama3.1";
+  const pinned = defaultModel || "";
+  const def = pinned || CF_TO_OLLAMA[CF_DEFAULT_MODEL] || "llama3.1";
+  function pickModel(model) {
+    if (!model) return def;
+    if (String(model).startsWith("@cf/")) return pinned || CF_TO_OLLAMA[model] || def;
+    return model;
+  }
   async function chat({ system, user, model } = {}) {
     const messages = [];
     if (system) messages.push({ role: "system", content: system });
@@ -447,7 +456,7 @@ function makeOllamaDriver({ baseUrl, defaultModel } = {}) {
     const resp = await fetch(base + "/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: model || def, messages, stream: false })
+      body: JSON.stringify({ model: pickModel(model), messages, stream: false })
     });
     if (!resp.ok) {
       const detail = await resp.text().catch(() => "");
@@ -529,7 +538,7 @@ var main_default = `<!DOCTYPE html>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://{{CDN_HOST}}/npm/markdown-it@14/dist/markdown-it.min.js"></script>
 <link rel="stylesheet" href="https://{{CDN_HOST}}/gh/onegbnet/ccs@8ece97cc2e5585de1c8afb23906d8ce0e28d42c4/overlay/style.min.css">
-<link rel="stylesheet" href="https://{{CDN_HOST}}/gh/onegbnet/tinycfw@7366b973438eff38abe24bb628704a01ca99e427/mailgunfire/view.min.css">
+<link rel="stylesheet" href="https://{{CDN_HOST}}/gh/onegbnet/tinycfw@584843007e4f9d428672063957c5d2ce411a4215/mailgunfire/view.min.css">
 </head>
 <body>
 <div style="width:100%;max-width:680px">
@@ -692,7 +701,7 @@ var main_default = `<!DOCTYPE html>
     </div>
   </form>
 </div>
-<footer style="text-align:center;padding:1rem 0;font-size:.75rem;color:var(--footer-color,inherit)">\xA9 <span id="footerYear"></span> <a href="https://go.gb.net/gaobo" target="_blank" style="color:var(--footer-color,inherit);text-decoration:none;border-bottom:1px dashed var(--footer-border,currentColor)"><img src="https://{{CDN_HOST}}/gh/onegbnet/ccs@8ece97cc2e5585de1c8afb23906d8ce0e28d42c4/gaobo.png" alt="" style="height:20px;vertical-align:middle;margin:0 2px;"><span id="footerBrand"></span></a> <span id="footerProd"></span> <a href="https://github.com/onegbnet/tinyutils/blob/master/LICENSE" target="_blank" style="color:var(--footer-color,inherit);text-decoration:none;border-bottom:1px dashed var(--footer-border,currentColor)">MIT License</a></footer>
+<footer style="text-align:center;padding:1rem 0;font-size:.75rem;color:var(--footer-color,inherit)">\xA9 <span id="footerYear"></span> <a href="https://go.gb.net/gaobo" target="_blank" style="color:var(--footer-color,inherit);text-decoration:none;border-bottom:1px dashed var(--footer-border,currentColor)"><img src="https://{{CDN_HOST}}/npm/@pckgs/ccs@1.2.1/gaobo.png" alt="" style="height:20px;vertical-align:middle;margin:0 2px;"><span id="footerBrand"></span></a> <span id="footerProd"></span> <a href="https://github.com/onegbnet/tinyutils/blob/master/LICENSE" target="_blank" style="color:var(--footer-color,inherit);text-decoration:none;border-bottom:1px dashed var(--footer-border,currentColor)">MIT License</a></footer>
 
 </div>
 
@@ -779,8 +788,8 @@ var INITIAL_LANG = "{{LANG}}";
      client.min.js waits on LangBundle.ready before its first applyI18n
      and uses LangBundle.load for switch-on-demand. Bootstrap depends on
      detectLang() from ccs:i18n-engine loaded above. -->
-<script>(function(){var b="https://{{CDN_HOST}}/gh/onegbnet/tinycfw@7366b973438eff38abe24bb628704a01ca99e427/mailgunfire";var s=["en","eo","fr","de","es","it","nl","da","zh-cn","zh-tw","ja","ko","ms","vi","th","ta","my","uk","he","ar"];var d="en";function load(l){return new Promise(function(r,j){var x=document.createElement('script');x.src=b+'/i18n-'+l+'.min.js';x.onload=function(){r(l)};x.onerror=function(){j(new Error('i18n-'+l+' failed'))};document.head.appendChild(x)})}var init=(function(){var g=window["INITIAL_LANG"];if(typeof g==='string'&&s.indexOf(g)>=0)return g;return typeof detectLang==='function'?detectLang(s):d})();if(s.indexOf(init)<0)init=d;window.LangBundle={initial:init,ready:load(init),load:load}})();</script>
-<script src="https://{{CDN_HOST}}/gh/onegbnet/tinycfw@7366b973438eff38abe24bb628704a01ca99e427/mailgunfire/client.min.js"></script>
+<script>(function(){var b="https://{{CDN_HOST}}/gh/onegbnet/tinycfw@584843007e4f9d428672063957c5d2ce411a4215/mailgunfire";var s=["en","eo","fr","de","es","it","nl","da","zh-cn","zh-tw","ja","ko","ms","vi","th","ta","my","uk","he","ar"];var d="en";function load(l){return new Promise(function(r,j){var x=document.createElement('script');x.src=b+'/i18n-'+l+'.min.js';x.onload=function(){r(l)};x.onerror=function(){j(new Error('i18n-'+l+' failed'))};document.head.appendChild(x)})}var init=(function(){var g=window["INITIAL_LANG"];if(typeof g==='string'&&s.indexOf(g)>=0)return g;return typeof detectLang==='function'?detectLang(s):d})();if(s.indexOf(init)<0)init=d;window.LangBundle={initial:init,ready:load(init),load:load}})();</script>
+<script src="https://{{CDN_HOST}}/gh/onegbnet/tinycfw@584843007e4f9d428672063957c5d2ce411a4215/mailgunfire/client.min.js"></script>
 </body>
 </html>
 `;
@@ -879,44 +888,158 @@ function attachmentAt(body, idx) {
   };
 }
 
-var MG_REQUEST_MAX = 524e5;
 var CF_KV_VALUE_MAX = 26214400;
+function makeMultipartitioner({
+  store,
+  prefix = "m",
+  redis = false,
+  cfKvValueMax = CF_KV_VALUE_MAX,
+  maxBlobBytes,
+  maxSlabs = 8,
+  pendingTtl = 3600
+} = {}) {
+  if (!store || typeof store.get !== "function" || typeof store.put !== "function") {
+    throw new Error("multipartitioner: needs a CF-KV-shaped store (get/put/delete/list)");
+  }
+  if (!(maxBlobBytes > 0)) {
+    throw new Error("multipartitioner: maxBlobBytes (whole-blob budget) is required");
+  }
+  const slabKey = (id, n) => prefix + ":" + id + ":" + n;
+  const slabSize = () => redis ? maxBlobBytes : cfKvValueMax;
+  function genId() {
+    const b = new Uint8Array(18);
+    crypto.getRandomValues(b);
+    return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  }
+  const isId = (s) => typeof s === "string" && /^[a-f0-9]{20,}$/.test(s);
+  function toU8(bytes) {
+    if (bytes instanceof Uint8Array) return bytes;
+    if (bytes instanceof ArrayBuffer) return new Uint8Array(bytes);
+    return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  }
+  async function putSlab(id, n, bytes, { ttl = pendingTtl, metadata } = {}) {
+    const opts = {};
+    if (ttl > 0) opts.expirationTtl = ttl;
+    if (metadata != null) opts.metadata = metadata;
+    await store.put(slabKey(id, n), toU8(bytes), opts);
+  }
+  async function readBytes(id) {
+    const parts = [];
+    let total = 0;
+    for (let n = 0; n < maxSlabs; n++) {
+      const ab = await store.get(slabKey(id, n), "arrayBuffer");
+      if (ab == null) break;
+      const u = new Uint8Array(ab);
+      parts.push(u);
+      total += u.byteLength;
+    }
+    if (parts.length === 0) return null;
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (const p of parts) {
+      out.set(p, off);
+      off += p.byteLength;
+    }
+    return out;
+  }
+  async function openStream(id) {
+    const first = await store.get(slabKey(id, 0), "arrayBuffer");
+    if (first == null) return null;
+    let n = 1;
+    let head = new Uint8Array(first);
+    return new ReadableStream({
+      async pull(controller) {
+        if (head != null) {
+          controller.enqueue(head);
+          head = null;
+          return;
+        }
+        if (n >= maxSlabs) {
+          controller.close();
+          return;
+        }
+        const ab = await store.get(slabKey(id, n), "arrayBuffer");
+        if (ab == null) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(new Uint8Array(ab));
+        n++;
+      }
+    });
+  }
+  async function finalize(id, { source, meta, ttl = 0 } = {}) {
+    const ss = slabSize();
+    if (source != null) {
+      const src = toU8(source);
+      const total = src.byteLength;
+      let off = 0, n2 = 0;
+      while (off < total) {
+        const slab = src.subarray(off, Math.min(off + ss, total));
+        const opts = {};
+        if (ttl > 0) opts.expirationTtl = ttl;
+        if (n2 === 0 && meta != null) opts.metadata = meta;
+        await store.put(slabKey(id, n2), slab, opts);
+        off += slab.byteLength;
+        n2++;
+      }
+      for (let k = n2; k < maxSlabs; k++) await store.delete(slabKey(id, k));
+      return n2;
+    }
+    let n = 0;
+    for (; n < maxSlabs; n++) {
+      const ab = await store.get(slabKey(id, n), "arrayBuffer");
+      if (ab == null) break;
+      const opts = {};
+      if (ttl > 0) opts.expirationTtl = ttl;
+      if (n === 0 && meta != null) opts.metadata = meta;
+      await store.put(slabKey(id, n), new Uint8Array(ab), opts);
+    }
+    return n;
+  }
+  async function remove(id) {
+    for (let n = 0; n < maxSlabs; n++) await store.delete(slabKey(id, n));
+  }
+  async function list({ limit = 50, cursor } = {}) {
+    const r = await store.list({ prefix: prefix + ":", limit: Math.min(limit * 3, 1e3), cursor });
+    const head = new RegExp("^" + prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ":([a-f0-9]+):0$");
+    const items = [];
+    for (const key of r.keys || []) {
+      const m = head.exec(key.name);
+      if (!m) continue;
+      items.push({ id: m[1], meta: key.metadata || {} });
+    }
+    return { items, cursor: r.list_complete ? null : r.cursor || null };
+  }
+  return {
+    prefix,
+    maxSlabs,
+    slabKey,
+    slabSize,
+    genId,
+    isId,
+    putSlab,
+    readBytes,
+    openStream,
+    finalize,
+    remove,
+    list
+  };
+}
+
+var MG_REQUEST_MAX = 524e5;
 var RESERVE_TTL = 3600;
 var MAX_SLABS = 8;
 var META_FIELD_MAX = 256;
-function slabSizeFor(env) {
-  return env.KV_BACKEND === "redis" ? MG_REQUEST_MAX : CF_KV_VALUE_MAX;
-}
-function slabKey(id, n) {
-  return "m:" + id + ":" + n;
-}
-function genId() {
-  const b = new Uint8Array(18);
-  crypto.getRandomValues(b);
-  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-}
-var isId = (s) => typeof s === "string" && /^[a-f0-9]{20,}$/.test(s);
-async function readBody(env, id) {
-  const parts = [];
-  let total = 0;
-  for (let n = 0; n < MAX_SLABS; n++) {
-    const ab = await env.SENT.get(slabKey(id, n), "arrayBuffer");
-    if (ab == null) break;
-    const u = new Uint8Array(ab);
-    parts.push(u);
-    total += u.byteLength;
-  }
-  if (parts.length === 0) return null;
-  const out = new Uint8Array(total);
-  let off = 0;
-  for (const p of parts) {
-    out.set(p, off);
-    off += p.byteLength;
-  }
-  return out;
-}
-async function deleteBody(env, id) {
-  for (let n = 0; n < MAX_SLABS; n++) await env.SENT.delete(slabKey(id, n));
+function mailUploader(env) {
+  return makeMultipartitioner({
+    store: env.SENT,
+    prefix: "m",
+    redis: env.KV_BACKEND === "redis",
+    maxBlobBytes: MG_REQUEST_MAX,
+    maxSlabs: MAX_SLABS,
+    pendingTtl: RESERVE_TTL
+  });
 }
 async function handleSendReserve(request, env) {
   if (!env.SENT) return json({ error: "KV not bound" }, 400);
@@ -930,16 +1053,18 @@ async function handleSendReserve(request, env) {
   const sender = (body.sender || cfg.login || "").trim();
   const display = (body.display || cfg.display || "").trim();
   const fromAddr = display ? display + " <" + sender + "@" + cfg.domain + ">" : sender + "@" + cfg.domain;
+  const mp = mailUploader(env);
   return json({
-    id: genId(),
+    id: mp.genId(),
     from: fromAddr,
-    slabSize: slabSizeFor(env),
+    slabSize: mp.slabSize(),
     max: MG_REQUEST_MAX
   }, 201);
 }
 async function handleSendPart(request, env, url, id) {
   if (!env.SENT) return json({ error: "KV not bound" }, 400);
-  if (!isId(id)) return json({ error: "INVALID_ID" }, 400);
+  const mp = mailUploader(env);
+  if (!mp.isId(id)) return json({ error: "INVALID_ID" }, 400);
   const n = parseInt(url.searchParams.get("n") || "", 10);
   if (!Number.isInteger(n) || n < 0 || n >= MAX_SLABS) {
     return json({ error: "INVALID_SLAB_INDEX" }, 400);
@@ -949,12 +1074,13 @@ async function handleSendPart(request, env, url, id) {
   if (env.KV_BACKEND !== "redis" && buf.byteLength > CF_KV_VALUE_MAX) {
     return json({ error: "SLAB_TOO_BIG" }, 413);
   }
-  await env.SENT.put(slabKey(id, n), buf, { expirationTtl: RESERVE_TTL });
+  await mp.putSlab(id, n, buf);
   return json({ ok: true });
 }
 async function handleSendCommit(request, env, id) {
   if (!env.SENT) return json({ error: "KV not bound" }, 400);
-  if (!isId(id)) return json({ error: "INVALID_ID" }, 400);
+  const mp = mailUploader(env);
+  if (!mp.isId(id)) return json({ error: "INVALID_ID" }, 400);
   let input = {};
   try {
     input = await request.json();
@@ -963,7 +1089,7 @@ async function handleSendCommit(request, env, id) {
   const saveSent = input.save_sent !== false;
   const subject = String(input.subject || "").slice(0, META_FIELD_MAX);
   const to = String(input.to || "").slice(0, META_FIELD_MAX);
-  const bodyBytes = await readBody(env, id);
+  const bodyBytes = await mp.readBytes(id);
   if (!bodyBytes) return json({ error: "NOT_FOUND" }, 404);
   if (bodyBytes.byteLength > MG_REQUEST_MAX) {
     return json({ error: "REQUEST_TOO_LARGE" }, 413);
@@ -1002,46 +1128,34 @@ async function handleSendCommit(request, env, id) {
   }
   if (saveSent) {
     const finalTtl = isValidTtl(env.TTL) ? parseInt(env.TTL, 10) : 0;
-    const slabSize = slabSizeFor(env);
-    const total = bodyBytes.byteLength;
-    let off = 0, n = 0;
-    while (off < total) {
-      const slab = bodyBytes.subarray(off, Math.min(off + slabSize, total));
-      const opts = {};
-      if (finalTtl > 0) opts.expirationTtl = finalTtl;
-      if (n === 0) opts.metadata = { subject, to, ts: Date.now() };
-      await env.SENT.put(slabKey(id, n), slab, opts);
-      off += slab.byteLength;
-      n++;
-    }
-    for (let k = n; k < MAX_SLABS; k++) await env.SENT.delete(slabKey(id, k));
+    await mp.finalize(id, { source: bodyBytes, meta: { subject, to, ts: Date.now() }, ttl: finalTtl });
   } else {
-    await deleteBody(env, id);
+    await mp.remove(id);
   }
   return json({ success: true, message: mgJson.message || "Queued", id });
 }
 
 var dec5 = new TextDecoder();
-var isId2 = (s) => typeof s === "string" && /^[a-f0-9]{20,}$/.test(s);
 async function handleSentList(env, url) {
   if (!env.SENT) return json({ items: [], error: "KV not bound" });
   const limit = parseInt(url.searchParams.get("limit") || "50", 10);
   const cursor = url.searchParams.get("cursor") || void 0;
-  const r = await env.SENT.list({ prefix: "m:", limit: Math.min(limit * 3, 1e3), cursor });
-  const items = [];
-  for (const key of r.keys) {
-    const m = /^m:([a-f0-9]+):0$/.exec(key.name);
-    if (!m) continue;
-    const meta = key.metadata || {};
-    items.push({ id: m[1], subject: meta.subject || "", to: meta.to || "", ts: meta.ts || 0 });
-  }
+  const mp = mailUploader(env);
+  const r = await mp.list({ limit, cursor });
+  const items = r.items.map((x) => ({
+    id: x.id,
+    subject: x.meta.subject || "",
+    to: x.meta.to || "",
+    ts: x.meta.ts || 0
+  }));
   items.sort((a, b) => b.ts - a.ts);
-  return json({ items, cursor: r.list_complete ? null : r.cursor });
+  return json({ items, cursor: r.cursor });
 }
 async function handleSentDetail(env, id) {
   if (!env.SENT) return json({ error: "KV not bound" }, 404);
-  if (!isId2(id)) return json({ error: "Bad id" }, 400);
-  const body = await readBody(env, id);
+  const mp = mailUploader(env);
+  if (!mp.isId(id)) return json({ error: "Bad id" }, 400);
+  const body = await mp.readBytes(id);
   if (!body) return json({ error: "Not found" }, 404);
   const boundary = boundaryFromBody(body);
   if (!boundary) return json({ error: "Corrupt record" }, 500);
@@ -1068,8 +1182,9 @@ async function handleSentDetail(env, id) {
 }
 async function handleAttachment(env, id, idx) {
   if (!env.SENT) return text("KV not bound", 404);
-  if (!isId2(id) || !/^\d+$/.test(idx)) return text("Bad request", 400);
-  const body = await readBody(env, id);
+  const mp = mailUploader(env);
+  if (!mp.isId(id) || !/^\d+$/.test(idx)) return text("Bad request", 400);
+  const body = await mp.readBytes(id);
   if (!body) return text("Not found", 404);
   const att = attachmentAt(body, parseInt(idx, 10));
   if (!att) return text("Not found", 404);
@@ -1085,6 +1200,7 @@ async function handleAttachment(env, id, idx) {
 }
 async function handleSentDelete(request, env) {
   if (!env.SENT) return json({ error: "KV not bound" }, 400);
+  const mp = mailUploader(env);
   let input;
   try {
     input = await request.json();
@@ -1094,8 +1210,8 @@ async function handleSentDelete(request, env) {
   const ids = Array.isArray(input.ids) ? input.ids : [];
   let deleted = 0;
   for (const id of ids) {
-    if (isId2(id)) {
-      await deleteBody(env, id);
+    if (mp.isId(id)) {
+      await mp.remove(id);
       deleted++;
     }
   }
@@ -1111,15 +1227,19 @@ function buildPrefCookies(prefs, options = {}) {
   const validThemes = options.validThemes || DEFAULT_VALID_THEMES;
   const validLangs = options.validLangs || DEFAULT_VALID_LANGS;
   const maxAge = options.maxAge || DEFAULT_MAX_AGE;
-  const cookieOpts = { maxAge, sameSite: "Lax" };
+  const cookieOpts = { maxAge, sameSite: "Lax", domain: options.domain };
   const out = [];
+  const set = (name, value) => {
+    if (options.domain) out.push(clearCookie(name, { sameSite: "Lax" }));
+    out.push(buildSetCookie(name, value, cookieOpts));
+  };
   if (typeof prefs.theme === "string") {
     if (!validThemes.has(prefs.theme)) throw new Error("Invalid theme");
-    out.push(buildSetCookie(cookieNames.theme, prefs.theme, cookieOpts));
+    set(cookieNames.theme, prefs.theme);
   }
   if (typeof prefs.lang === "string") {
     if (!validLangs.has(prefs.lang)) throw new Error("Invalid lang");
-    out.push(buildSetCookie(cookieNames.lang, prefs.lang, cookieOpts));
+    set(cookieNames.lang, prefs.lang);
   }
   return out;
 }
@@ -1310,16 +1430,26 @@ function makeLockModule({
   errorCode = "UNAUTHORIZED",
   apiBypass = () => false,
   slugBypass = () => false,
-  lockPageHtml
+  lockPageHtml,
+  cookieSecure = true,
+  openWhenUnset = true
 } = {}) {
   for (const [k, v] of Object.entries({ cookieName, hashPrefix, unlockPath, appName, lockPageHtml })) {
     if (v == null || v === "") throw new Error(`makeLockModule: missing required option "${k}"`);
+  }
+  if (cookieSecure !== true && cookieSecure !== false && cookieSecure !== "auto") {
+    throw new Error(`makeLockModule: cookieSecure must be true, false or 'auto'`);
   }
   const cookieRe = new RegExp(`(?:^|;\\s*)${cookieName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}=([^;]+)`);
   async function handleUnlock(request, env) {
     const headers = { "Content-Type": "application/json" };
     if (!isValidLock2(env.LOCK)) {
-      return new Response(JSON.stringify({ ok: true }), { headers });
+      if (openWhenUnset) {
+        return new Response(JSON.stringify({ ok: true }), { headers });
+      }
+      if (env.LOCK == null || env.LOCK === "") {
+        return new Response(JSON.stringify({ ok: false, error: "LOCK_NOT_CONFIGURED" }), { status: 403, headers });
+      }
     }
     let input;
     try {
@@ -1332,24 +1462,28 @@ function makeLockModule({
     }
     const token = await hashToken(hashPrefix, env.LOCK);
     const maxAge = input.remember ? 2592e3 : 86400;
+    const secure = cookieSecure === true || cookieSecure === "auto" && new URL(request.url).protocol === "https:";
     return new Response(JSON.stringify({ ok: true }), {
       headers: {
         "Content-Type": "application/json",
-        "Set-Cookie": `${cookieName}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`
+        "Set-Cookie": `${cookieName}=${token}; Path=/; HttpOnly;${secure ? " Secure;" : ""} SameSite=Strict; Max-Age=${maxAge}`
       }
     });
   }
   async function isAuthorized(request, env) {
-    if (!isValidLock2(env.LOCK)) return true;
+    if (!isValidLock2(env.LOCK)) {
+      if (openWhenUnset) return true;
+      if (env.LOCK == null || env.LOCK === "") return false;
+    }
     if (apiBypass(request)) return true;
     const cookie = request.headers.get("Cookie") || "";
     const m = cookie.match(cookieRe);
     if (!m) return false;
     return await safeEqual(m[1], await hashToken(hashPrefix, env.LOCK));
   }
-  function renderLockPage(cdnHost) {
+  function renderLockPage(cdnHost, { htmlAttrs = "" } = {}) {
     return new Response(
-      lockPageHtml.replace(/\{\{CDN_HOST\}\}/g, cdnHost),
+      lockPageHtml.replace(/\{\{CDN_HOST\}\}/g, cdnHost).replace(/\{\{HTML_ATTRS\}\}/g, htmlAttrs),
       { headers: { "Content-Type": "text/html;charset=UTF-8" } }
     );
   }
@@ -1359,6 +1493,8 @@ function makeLockModule({
     unlockPath,
     appName,
     errorCode,
+    cookieSecure,
+    openWhenUnset,
     isValidLock: isValidLock2,
     hashToken: (pw) => hashToken(hashPrefix, pw),
     safeEqual,
@@ -1371,40 +1507,54 @@ function makeLockModule({
 }
 
 var LOCK_PAGE_HTML = `<!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"{{HTML_ATTRS}}><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mailgun Fire</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M12 2L4 6v6c0 5 3.5 9 8 10 4.5-1 8-5 8-10V6l-8-4z'/%3E%3C/svg%3E">
 <style>
-/* dev/common/lock/view.css
- * Modern, minimal lock-screen styling. Uses CSS vars with neutral
- * fallbacks so the host theme can override colors if desired.
+/* ccs/lock/view-minimal.css
+ * Modern, minimal lock-screen styling (the default theme).
+ *
+ * Colors come from the canonical CSS variables every consumer's :root
+ * already provides (--surface / --border / --text / --text-muted / --accent
+ * / --err, see tinycfw CLAUDE.md "Canonical CSS \u53D8\u91CF"), each with a fallback
+ * that is the historical look. The lock page is a standalone document, so a
+ * consumer restyles it by passing its own :root block (variables, or aliases
+ * to them) through assembleLockPage's \`themeCss\`, appended after this file \u2014
+ * plus any extra rules (font, radii, shadows, sizes). The only lock-specific
+ * variable is --lock-on-accent: the text/icon color drawn on --accent.
+ * Dark-mode fallbacks follow prefers-color-scheme; a consumer that sets the
+ * variables owns its light/dark handling (e.g. a data-theme attribute filled
+ * per request through renderLockPage's htmlAttrs).
  */
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  background: linear-gradient(135deg, #f0f4f8 0%, #fafbfc 60%, #e8f0ff 100%);
+  background: var(--surface, linear-gradient(135deg, #f0f4f8 0%, #fafbfc 60%, #e8f0ff 100%));
   min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 20px;
-  color: #1e293b;
+  color: var(--text, #1e293b);
 }
 
 @media (prefers-color-scheme: dark) {
   body {
-    background: linear-gradient(135deg, #0f172a 0%, #1e293b 60%, #0c1424 100%);
-    color: #e2e8f0;
+    background: var(--surface, linear-gradient(135deg, #0f172a 0%, #1e293b 60%, #0c1424 100%));
+    color: var(--text, #e2e8f0);
   }
 }
 
+/* The 1px border is transparent by default (the card is set off by its
+   shadow); padding is 1px less on each side so the box is unchanged. */
 .lock-card {
-  background: #fff;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, transparent);
   border-radius: 18px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, .04), 0 12px 32px rgba(0, 0, 0, .08);
-  padding: 40px 36px;
+  padding: 39px 35px;
   width: 100%;
   max-width: 360px;
   text-align: center;
@@ -1413,7 +1563,7 @@ body {
 
 @media (prefers-color-scheme: dark) {
   .lock-card {
-    background: #1e293b;
+    background: var(--surface, #1e293b);
     box-shadow: 0 1px 3px rgba(0, 0, 0, .25), 0 12px 32px rgba(0, 0, 0, .35);
   }
 }
@@ -1427,12 +1577,25 @@ body {
   width: 56px;
   height: 56px;
   margin: 0 auto 18px;
-  background: linear-gradient(135deg, #3b82f6, #06b6d4);
+  background: var(--accent, linear-gradient(135deg, #3b82f6, #06b6d4));
   border-radius: 14px;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
+  color: var(--lock-on-accent, #fff);
+}
+
+/* logoSrc: the consumer's own image fills the icon slot instead of the lock
+   glyph, without the accent tile behind it. */
+.lock-icon:has(> img) {
+  background: none;
+  border-radius: 0;
+}
+
+.lock-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .lock-card h1 {
@@ -1444,38 +1607,39 @@ body {
 
 .lock-card p {
   font-size: .88rem;
-  color: #64748b;
+  color: var(--text-muted, #64748b);
   margin-bottom: 22px;
 }
 
 @media (prefers-color-scheme: dark) {
-  .lock-card p { color: #94a3b8; }
+  .lock-card p { color: var(--text-muted, #94a3b8); }
 }
 
 .lock-card input[type=password] {
   width: 100%;
   padding: 11px 14px;
-  border: 1.5px solid #cbd5e1;
+  border: 1.5px solid var(--border, #cbd5e1);
   border-radius: 10px;
   font-size: .96rem;
   outline: none;
   transition: border-color .18s, box-shadow .18s;
   font-family: inherit;
-  background: #fff;
+  background: var(--surface, #fff);
   color: inherit;
   margin-bottom: 12px;
 }
 
 .lock-card input[type=password]:focus {
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, .12);
+  border-color: var(--accent, #3b82f6);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #3b82f6) 12%, transparent);
 }
 
 @media (prefers-color-scheme: dark) {
   .lock-card input[type=password] {
-    background: #0f172a;
-    border-color: #334155;
+    background: var(--surface, #0f172a);
+    border-color: var(--border, #334155);
   }
+  .lock-card input[type=password]:focus { border-color: var(--accent, #3b82f6); }
 }
 
 .remember {
@@ -1484,26 +1648,26 @@ body {
   justify-content: center;
   gap: 6px;
   font-size: .82rem;
-  color: #64748b;
+  color: var(--text-muted, #64748b);
   margin-bottom: 14px;
   user-select: none;
   cursor: pointer;
 }
 
 @media (prefers-color-scheme: dark) {
-  .remember { color: #94a3b8; }
+  .remember { color: var(--text-muted, #94a3b8); }
 }
 
 .remember input[type=checkbox] {
   cursor: pointer;
-  accent-color: #3b82f6;
+  accent-color: var(--accent, #3b82f6);
 }
 
 .lock-card button[type=submit] {
   width: 100%;
   padding: 11px;
-  background: linear-gradient(135deg, #3b82f6, #2563eb);
-  color: #fff;
+  background: var(--accent, linear-gradient(135deg, #3b82f6, #2563eb));
+  color: var(--lock-on-accent, #fff);
   border: none;
   border-radius: 10px;
   font-size: .94rem;
@@ -1511,11 +1675,11 @@ body {
   cursor: pointer;
   transition: transform .12s, box-shadow .18s, opacity .18s;
   font-family: inherit;
-  box-shadow: 0 2px 8px rgba(37, 99, 235, .22);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent, #2563eb) 22%, transparent);
 }
 
 .lock-card button[type=submit]:hover {
-  box-shadow: 0 4px 14px rgba(37, 99, 235, .32);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent, #2563eb) 32%, transparent);
   transform: translateY(-1px);
 }
 
@@ -1529,7 +1693,7 @@ body {
 }
 
 .lock-err {
-  color: #ef4444;
+  color: var(--err, #ef4444);
   font-size: .82rem;
   margin-top: 12px;
   min-height: 1em;
@@ -1541,10 +1705,7 @@ body {
 <body>
 <div class="lock-card">
   <div class="lock-icon" aria-hidden="true">
-    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-      <rect x="4" y="11" width="16" height="9" rx="2"/>
-      <path d="M8 11V7a4 4 0 018 0v4"/>
-    </svg>
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>
   </div>
   <h1 id="lockTitle">Mailgun Fire</h1>
   <p id="lockMsg">Enter password to continue</p>
